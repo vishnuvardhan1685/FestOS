@@ -12,7 +12,8 @@
     "db:migrate:dev": "prisma migrate dev",
     "db:migrate:status": "prisma migrate status",
     "db:migrate:deploy": "prisma migrate deploy",
-    "db:migrate:test": "node scripts/migrate-test.js"
+    "db:migrate:test": "node scripts/migrate-test.js",
+    "db:seed:dev": "node --env-file-if-exists=../../.env scripts/seed-development.js"
   },
   "dependencies": {
     "@prisma/adapter-pg": "^7.10.1",

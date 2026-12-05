@@ -47,6 +47,7 @@ const result = spawnSync(process.execPath, [vitestCli, 'run', 'tests/integration
     NODE_ENV: 'test',
     DATABASE_URL: testUrl,
     JWT_ACCESS_SECRET: 'festos-test-only-secret-key-never-use-outside-tests',
+    JWT_REFRESH_SECRET: 'festos-refresh-test-secret-key-never-use-outside-tests',
   },
 });
 if (result.error) {

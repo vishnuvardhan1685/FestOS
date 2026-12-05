@@ -60,8 +60,14 @@ export function createEventService({ db }) {
       return this.getManagedEvent(user, event.id);
     },
     async submitRevision(user, eventId, input) {
-      const event = await canManage(user, eventId);
-      return client().$transaction((tx) => submit(tx, event, input, user.id));
+      return client().$transaction(async (tx) => {
+        await tx.$queryRaw`SELECT id FROM events WHERE id = ${eventId}::uuid FOR UPDATE`;
+        const event = await tx.event.findUnique({ where: { id: eventId } });
+        if (!event) throw fail(404, 'EVENT_NOT_FOUND', 'Event not found');
+        if (!await tx.eventOrganizer.findUnique({ where: { eventId_userId: { eventId, userId: user.id } } })) throw fail(403, 'EVENT_ACCESS_DENIED', 'You are not an organizer of this event');
+        if (event.status === 'CANCELLED') throw fail(409, 'EVENT_CANCELLED', 'Cancelled events cannot be changed');
+        return submit(tx, event, input, user.id);
+      });
     },
     async myEvents(user) {
       return client().event.findMany({ where: { organizers: { some: { userId: user.id } } }, include: { edition: { include: { festival: true } }, proposals: { include: includeProposal, orderBy: { version: 'desc' } }, activeApprovedProposal: { include: includeProposal }, organizers: { include: { user: { select: { id: true, name: true, email: true } } } } }, orderBy: { updatedAt: 'desc' } });
@@ -71,12 +77,15 @@ export function createEventService({ db }) {
       return client().event.findUnique({ where: { id: eventId }, include: { edition: { include: { festival: true } }, proposals: { include: includeProposal, orderBy: { version: 'desc' } }, activeApprovedProposal: { include: includeProposal }, organizers: { include: { user: { select: { id: true, name: true, email: true } } } } } });
     },
     async assignOrganizer(user, eventId, email) {
-      const event = await client().event.findUnique({ where: { id: eventId } });
-      if (!event || event.createdById !== user.id) throw fail(403, 'CREATOR_REQUIRED', 'Only the event creator can assign organizers');
-      const normalized = email.trim().toLowerCase();
-      const candidate = await client().user.findUnique({ where: { email: normalized } });
-      if (!candidate || !candidate.isActive || candidate.role !== 'STUDENT' || candidate.studentType !== 'INTERNAL') throw fail(422, 'INTERNAL_ORGANIZER_REQUIRED', 'Organizer email must belong to an active internal student');
-      try { return await client().eventOrganizer.create({ data: { eventId, userId: candidate.id }, include: { user: { select: { id: true, name: true, email: true } } } }); }
+      try { return await client().$transaction(async (tx) => {
+        await tx.$queryRaw`SELECT id FROM events WHERE id = ${eventId}::uuid FOR UPDATE`;
+        const event = await tx.event.findUnique({ where: { id: eventId } });
+        if (!event || event.createdById !== user.id) throw fail(403, 'CREATOR_REQUIRED', 'Only the event creator can assign organizers');
+        const normalized = email.trim().toLowerCase();
+        const candidate = await tx.user.findUnique({ where: { email: normalized } });
+        if (!candidate || !candidate.isActive || candidate.role !== 'STUDENT' || candidate.studentType !== 'INTERNAL') throw fail(422, 'INTERNAL_ORGANIZER_REQUIRED', 'Organizer email must belong to an active internal student');
+        return tx.eventOrganizer.create({ data: { eventId, userId: candidate.id }, include: { user: { select: { id: true, name: true, email: true } } } });
+      }); }
       catch (error) { if (error?.code === 'P2002') throw fail(409, 'ORGANIZER_ALREADY_ASSIGNED', 'This student is already an organizer'); throw error; }
     },
     async pendingProposals() { return client().eventProposal.findMany({ where: { status: 'PENDING' }, include: { ...includeProposal, event: { include: { edition: { include: { festival: true } }, activeApprovedProposal: true } } }, orderBy: { submittedAt: 'asc' } }); },
@@ -84,15 +93,18 @@ export function createEventService({ db }) {
     async reviewProposal(adminId, proposalId, input) {
       const data = eventSchemas.review.parse(input);
       return client().$transaction(async (tx) => {
+        const initial = await tx.eventProposal.findUnique({ where: { id: proposalId } });
+        if (!initial) throw fail(404, 'PROPOSAL_NOT_FOUND', 'Proposal not found');
+        await tx.$queryRaw`SELECT id FROM events WHERE id = ${initial.eventId}::uuid FOR UPDATE`;
         const proposal = await tx.eventProposal.findUnique({ where: { id: proposalId }, include: { event: true } });
         if (!proposal) throw fail(404, 'PROPOSAL_NOT_FOUND', 'Proposal not found');
+        if (proposal.event.status === 'CANCELLED') throw fail(409, 'EVENT_CANCELLED', 'Cancelled events cannot be reviewed');
         if (proposal.status !== 'PENDING') throw fail(409, 'PROPOSAL_ALREADY_REVIEWED', 'This proposal has already been reviewed');
         const reviewed = await tx.eventProposal.update({ where: { id: proposalId }, data: { status: data.action, reviewComment: data.comment ?? null, reviewedById: adminId, reviewedAt: new Date() }, include: includeProposal });
         if (data.action === 'APPROVED' && !proposal.event.activeApprovedProposalId) await tx.event.update({ where: { id: proposal.eventId }, data: { status: 'APPROVED', activeApprovedProposalId: proposal.id } });
         return reviewed;
       });
     },
-    async publishedEvents() { return client().event.findMany({ where: { status: 'PUBLISHED', activeApprovedProposalId: { not: null } }, include: { edition: { include: { festival: true } }, activeApprovedProposal: { include: includeProposal } }, orderBy: { name: 'asc' } }); },
-    async publishEvent() { throw fail(409, 'VENUE_CONFIRMATION_REQUIRED', 'Events can be published only after venue reservations are confirmed in a later milestone'); },
+    async publishedEvents() { return client().event.findMany({ where: { status: 'PUBLISHED', activeApprovedProposalId: { not: null } }, include: { edition: { include: { festival: true } }, activeApprovedProposal: { include: includeProposal }, venueReservations: { where: { purpose: 'EVENT', status: 'CONFIRMED' }, include: { venue: { include: { venueType: true } } }, orderBy: { venueId: 'asc' } } }, orderBy: { name: 'asc' } }); },
   };
 }

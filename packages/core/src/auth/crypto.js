@@ -20,29 +20,45 @@ function secretBytes(secret) {
   return encoder.encode(secret);
 }
 
-export async function createAccessToken({ userId, secret, now = new Date(), ttlSeconds = 86400 }) {
+async function createToken({ userId, secret, now, ttlSeconds, tokenUse, audience }) {
   const issuedAt = Math.floor(now.getTime() / 1000);
-  return new SignJWT({})
+  return new SignJWT({ token_use: tokenUse })
     .setProtectedHeader({ alg: 'HS256', typ: 'JWT' })
     .setSubject(userId)
     .setIssuer('festos')
-    .setAudience('festos-api')
+    .setAudience(audience)
     .setIssuedAt(issuedAt)
     .setExpirationTime(issuedAt + ttlSeconds)
     .sign(secretBytes(secret));
 }
 
-export async function verifyAccessToken(token, { secret, now = new Date() }) {
+export function createAccessToken({ userId, secret, now = new Date(), ttlSeconds = 900 }) {
+  return createToken({ userId, secret, now, ttlSeconds, tokenUse: 'access', audience: 'festos-api-access' });
+}
+
+export function createRefreshToken({ userId, secret, now = new Date(), ttlSeconds = 604800 }) {
+  return createToken({ userId, secret, now, ttlSeconds, tokenUse: 'refresh', audience: 'festos-api-refresh' });
+}
+
+async function verifyToken(token, { secret, now, tokenUse, audience }) {
   const { payload } = await jwtVerify(token, secretBytes(secret), {
     issuer: 'festos',
-    audience: 'festos-api',
+    audience,
     algorithms: ['HS256'],
     currentDate: now,
   });
-  if (typeof payload.sub !== 'string') {
+  if (typeof payload.sub !== 'string' || payload.token_use !== tokenUse) {
     throw new Error('Invalid access token claims');
   }
   return { userId: payload.sub };
+}
+
+export function verifyAccessToken(token, { secret, now = new Date() }) {
+  return verifyToken(token, { secret, now, tokenUse: 'access', audience: 'festos-api-access' });
+}
+
+export function verifyRefreshToken(token, { secret, now = new Date() }) {
+  return verifyToken(token, { secret, now, tokenUse: 'refresh', audience: 'festos-api-refresh' });
 }
 
 export function createCsrfToken(secret) {

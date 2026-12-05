@@ -24,7 +24,9 @@
     "db:migrate:status": "npm run db:migrate:status --workspace @festos/database",
     "db:migrate:deploy": "npm run db:migrate:deploy --workspace @festos/database",
     "db:migrate:test": "npm run db:migrate:test --workspace @festos/database",
-    "admin:bootstrap": "npm run admin:bootstrap --workspace @festos/api"
+    "db:seed:dev": "npm run db:seed:dev --workspace @festos/database",
+    "admin:bootstrap": "npm run admin:bootstrap --workspace @festos/api",
+    "test:concurrency": "node tests/run-concurrency.js"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

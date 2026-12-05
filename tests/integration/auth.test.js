@@ -54,10 +54,30 @@ describe.skipIf(!enabled)('FestOS auth and event integration against isolated Po
   });
   it('rejects incorrect credentials, enforces CSRF and clears logout cookie', async () => {
     const ctx = context(); const a = await register(ctx);
+    expect(a.response.headers['set-cookie'].some((cookie) => cookie.startsWith('access_token='))).toBe(true);
+    expect(a.response.headers['set-cookie'].some((cookie) => cookie.startsWith('refresh_token='))).toBe(true);
     expect((await post(ctx.agent, a.token, '/auth/login', { email: a.email, password: 'wrong-password' })).status).toBe(401);
     expect((await ctx.agent.post('/api/v1/auth/logout').set('Origin', origin).send({})).status).toBe(403);
     const logout = await post(ctx.agent, a.token, '/auth/logout'); expect(logout.status).toBe(204);
     expect((await ctx.agent.get('/api/v1/users/me')).status).toBe(401);
+  });
+  it('refreshes access tokens for active accounts, rejects invalid tokens and clears both cookies on logout', async () => {
+    const ctx = context(); const a = await register(ctx);
+    const refreshed = await post(ctx.agent, a.token, '/auth/refresh');
+    expect(refreshed.status).toBe(200);
+    expect(refreshed.headers['set-cookie'].some((cookie) => cookie.startsWith('access_token='))).toBe(true);
+    expect(refreshed.headers['set-cookie'].some((cookie) => cookie.startsWith('refresh_token='))).toBe(false);
+    const invalid = await request(ctx.app).post('/api/v1/auth/refresh').set('Origin', origin).set('X-CSRF-Token', a.token).set('Cookie', `refresh_token=invalid; csrf_token=${a.token}`).send({});
+    expect(invalid.status).toBe(401);
+    const loggedOut = await post(ctx.agent, a.token, '/auth/logout');
+    expect(loggedOut.headers['set-cookie'].some((cookie) => cookie.startsWith('access_token=;'))).toBe(true);
+    expect(loggedOut.headers['set-cookie'].some((cookie) => cookie.startsWith('refresh_token=;'))).toBe(true);
+  });
+  it('does not refresh for inactive accounts', async () => {
+    const ctx = context(); const a = await register(ctx);
+    await prisma.user.update({ where: { email: a.email }, data: { isActive: false } });
+    const refreshed = await post(ctx.agent, a.token, '/auth/refresh');
+    expect(refreshed.status).toBe(401);
   });
   it('blocks external student proposals and unprivileged festival writes', async () => {
     const ctx = context(); const external = await register(ctx, `x-${randomUUID()}@example.net`); const f = await festival(ctx); const venue = await prisma.venueType.findFirst();
@@ -75,7 +95,7 @@ describe.skipIf(!enabled)('FestOS auth and event integration against isolated Po
     expect((await post(ctx.agent, studentCsrf, `/events/${eventId}/organizers`, { email: external.email })).status).toBe(422);
     const p = submitted.body.data.proposals[0]; const approval = await post(f.adminAgent, f.token, `/proposals/${p.id}/review`, { action: 'APPROVED' }); expect(approval.status).toBe(200);
     const current = await ctx.agent.get('/api/v1/events/mine'); expect(current.body.data[0].status).toBe('APPROVED'); expect(current.body.data[0].activeApprovedProposalId).toBe(p.id);
-    const publish = await post(f.adminAgent, f.token, `/events/${eventId}/publish`); expect(publish.status).toBe(409); expect(publish.body.error.code).toBe('VENUE_CONFIRMATION_REQUIRED');
+    const publish = await post(ctx.agent, studentCsrf, `/events/${eventId}/publish`); expect(publish.status).toBe(409); expect(publish.body.error.code).toBe('VENUE_CONFIRMATION_REQUIRED');
     expect(studentResponse.body.data.user.role).toBe('STUDENT'); expect(email.endsWith('@iiits.in')).toBe(true);
   });
   it('preserves active configuration when a later approved revision is reviewed', async () => {

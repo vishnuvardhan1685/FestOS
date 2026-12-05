@@ -1,13 +1,14 @@
 import express from 'express';
 import helmet from 'helmet';
 import { parseCookie } from 'cookie';
-import { AuthError, createAuthService, createEventService } from '@festos/core';
+import { AuthError, createAuthService, createEventService, createVenueService } from '@festos/core';
 import { checkDatabase, getPrismaClient } from '@festos/database';
 import { getEnvironment } from '@festos/shared';
 import { createCsrfMiddleware } from './middleware/csrf.js';
 import { createAuthRouter } from './routes/auth.js';
 import { createUsersRouter } from './routes/users.js';
 import { createEventsRouter } from './routes/events.js';
+import { createVenuesRouter } from './routes/venues.js';
 
 function addCors(request, response, next, environment) {
   const origin = request.get('origin');
@@ -16,7 +17,7 @@ function addCors(request, response, next, environment) {
     response.setHeader('Access-Control-Allow-Origin', configuredOrigin);
     response.setHeader('Access-Control-Allow-Credentials', 'true');
     response.setHeader('Access-Control-Allow-Headers', 'Content-Type, X-CSRF-Token');
-    response.setHeader('Access-Control-Allow-Methods', 'GET, POST, PATCH, OPTIONS');
+    response.setHeader('Access-Control-Allow-Methods', 'GET, POST, PATCH, DELETE, OPTIONS');
     response.vary('Origin');
   }
   if (request.method === 'OPTIONS') {
@@ -26,10 +27,11 @@ function addCors(request, response, next, environment) {
   return next();
 }
 
-export function createApp({ databaseCheck = checkDatabase, authService, eventService, environment = getEnvironment() } = {}) {
+export function createApp({ databaseCheck = checkDatabase, authService, eventService, venueService, environment = getEnvironment() } = {}) {
   const app = express();
   const service = authService ?? createAuthService({ db: () => getPrismaClient(), environment });
   const festivals = eventService ?? createEventService({ db: () => getPrismaClient() });
+  const venues = venueService ?? createVenueService({ db: () => getPrismaClient() });
 
   app.disable('x-powered-by');
   app.use(helmet({ strictTransportSecurity: environment.NODE_ENV === 'production' ? undefined : false }));
@@ -58,6 +60,7 @@ export function createApp({ databaseCheck = checkDatabase, authService, eventSer
   app.use('/api/v1/auth', createAuthRouter({ authService: service, environment }));
   app.use('/api/v1/users', createUsersRouter({ authService: service }));
   app.use('/api/v1', createEventsRouter({ authService: service, eventService: festivals }));
+  app.use('/api/v1', createVenuesRouter({ authService: service, venueService: venues }));
 
   app.use((_request, response) => response.status(404).json({ error: { code: 'NOT_FOUND', message: 'Route not found' } }));
   app.use((error, _request, response, _next) => {

@@ -5,6 +5,7 @@ const testUrl = process.env.TEST_DATABASE_URL;
 process.env.NODE_ENV = 'test';
 process.env.WEB_ORIGIN ??= 'http://localhost:5173';
 process.env.JWT_ACCESS_SECRET = 'festos-test-only-secret-key-never-use-outside-tests';
+process.env.JWT_REFRESH_SECRET = 'festos-refresh-test-secret-key-never-use-outside-tests';
 if (testUrl) {
   let parsedTestUrl;
   try { parsedTestUrl = new URL(testUrl); } catch {

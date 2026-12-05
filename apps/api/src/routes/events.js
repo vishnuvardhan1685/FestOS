@@ -22,7 +22,7 @@ export function createEventsRouter({ authService, eventService }) {
   router.get('/editions', asyncRoute(() => eventService.listEditions()));
   router.post('/editions', ...admin, validateBody(eventSchemas.edition), asyncRoute((req) => eventService.createEdition(req.validatedBody)));
   router.patch('/editions/:id', ...admin, validateBody(eventSchemas.edition), asyncRoute((req) => eventService.updateEdition(req.params.id, req.validatedBody)));
-  router.get('/venue-types', ...internal, asyncRoute(() => eventService.venueTypes()));
+  router.get('/venue-types', auth, (req, res, next) => req.user.role === 'ADMIN' ? next() : requireInternalStudent(req, res, next), asyncRoute(() => eventService.venueTypes()));
   router.get('/events/published', asyncRoute(() => eventService.publishedEvents()));
   router.get('/events/mine', auth, asyncRoute((req) => eventService.myEvents(req.user)));
   router.post('/events', ...internal, validateBody(eventSchemas.proposal), asyncRoute(async (req) => {
@@ -35,6 +35,5 @@ export function createEventsRouter({ authService, eventService }) {
   router.get('/proposals/pending', ...admin, asyncRoute(() => eventService.pendingProposals()));
   router.get('/proposals', ...admin, asyncRoute(() => eventService.proposalHistory()));
   router.post('/proposals/:id/review', ...admin, validateBody(eventSchemas.review), asyncRoute((req) => eventService.reviewProposal(req.user.id, req.params.id, req.validatedBody)));
-  router.post('/events/:id/publish', ...admin, asyncRoute(() => eventService.publishEvent()));
   return router;
 }

@@ -10,6 +10,8 @@ export function AuthProvider({ children }) {
 
   useEffect(() => {
     let active = true;
+    const clearExpiredSession = () => { clearCsrfToken(); setUser(null); };
+    globalThis.addEventListener?.('festos:session-expired', clearExpiredSession);
     async function loadSession() {
       try {
         const response = await apiRequest('/users/me');
@@ -25,7 +27,7 @@ export function AuthProvider({ children }) {
         setLoading(false);
       }
     });
-    return () => { active = false; };
+    return () => { active = false; globalThis.removeEventListener?.('festos:session-expired', clearExpiredSession); };
   }, []);
 
   const value = useMemo(() => ({

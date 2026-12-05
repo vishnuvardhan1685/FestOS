@@ -1,6 +1,6 @@
 # FestOS
 
-FestOS is a campus festival and event scheduling platform for IIIT Sri City. It currently includes project foundation, simplified authentication and Milestone 3 festival/event proposals. Venue allocation, registration and waitlists are future work.
+FestOS is a campus event scheduling platform for IIIT Sri City. It includes project foundation, simplified access/refresh authentication, festival/event proposals and the Milestone 4 venue reservation engine. Participant registration, seat holds and waitlists remain future milestones.
 
 ## Local development on macOS
 
@@ -21,7 +21,7 @@ npm install
 npm run db:generate
 ```
 
-Edit `.env` locally. Set `DATABASE_URL` to your local `festos_dev` database, for example `postgresql://<your-role>:<your-password>@localhost:5432/festos_dev?schema=public`. Set `JWT_ACCESS_SECRET` to a fresh random value (`openssl rand -hex 32`). Keep the values private; `.env` is ignored by Git. Vite uses `WEB_ORIGIN=http://localhost:5173` by default. `JWT_ACCESS_TTL_SECONDS` defaults to 86400 (24 hours).
+Edit `.env` locally. Set `DATABASE_URL` to your local `festos_dev` database, for example `postgresql://<your-role>:<your-password>@localhost:5432/festos_dev?schema=public`. Generate two different secrets with `openssl rand -hex 32` and set `JWT_ACCESS_SECRET` and `JWT_REFRESH_SECRET`. Keep them private; `.env` is ignored by Git. Vite uses `WEB_ORIGIN=http://localhost:5173` by default. Access and refresh lifetimes default to 900 seconds (15 minutes) and 604800 seconds (7 days).
 
 Apply migrations to your local development database:
 
@@ -45,7 +45,7 @@ Visit `http://localhost:5173`. Vite proxies `/api/v1` to Express at `http://127.
 
 Register at `/register`. Accounts are active immediately. Email is normalized to lowercase; only the exact domain `iiits.in` classifies a user as INTERNAL. Other valid domains are EXTERNAL. This classification does not verify email ownership. Public registration always creates STUDENT accounts. A user can update their name and college, but not email, role or student classification.
 
-Authentication uses Argon2id passwords and one HttpOnly JWT cookie, expiring after 24 hours by default. Sign in again after expiry. Logout clears the cookie but does not revoke a copied JWT before it expires. State-changing requests use CSRF protection.
+Authentication uses Argon2id passwords, an access JWT (15-minute default) and a separate refresh JWT (7-day default) in HttpOnly cookies. Refresh issues a new access token after checking the user remains active. Refresh tokens are not rotated or stored server-side; logout clears both cookies but cannot revoke a copied token before its expiry. State-changing requests use CSRF protection.
 
 ### Provision an admin
 
@@ -73,7 +73,25 @@ Public registration cannot grant ADMIN. For an existing account, only the email 
 
 An admin creates a festival and edition in `/admin`. An active INTERNAL student uses `/organizer` to submit an event proposal with dates, registration settings, team size and requested venue types. Admins can approve, reject or request changes on pending proposals. The event creator can assign active INTERNAL co-organizers by registered email.
 
-Initial approval creates an APPROVED event that organizers see as awaiting venue allocation. There is no physical venue inventory in this milestone, so publishing returns `VENUE_CONFIRMATION_REQUIRED`. Approved revisions remain versioned without replacing the active approved configuration.
+Initial approval creates an APPROVED event awaiting venue allocation. Admins manage layouts, physical venues and maintenance at `/venues-admin`; the optional local seed provides sample rooms. Organizers select available venues, reserve rooms atomically, explicitly apply approved revisions, publish after allocation and cancel events. Published event listings include venue details. Revision conflicts preserve the prior active proposal and schedule.
+
+### Optional local venue sample data
+
+After applying migrations to the configured local `festos_dev` database, an admin may add a small set of example layouts and physical venues with:
+
+```sh
+npm run db:seed:dev
+```
+
+The script refuses non-development environments, non-local hosts and database names other than `festos_dev`. It is never run automatically.
+
+### Venue workflow
+
+1. Register an `@iiits.in` account, then provision an admin using the bootstrap steps above.
+2. Sign in as admin, create a festival/edition under `/admin`, then create or seed venue layouts and rooms under `/venues-admin`.
+3. Sign in as an internal student, submit a proposal under `/organizer` and wait for admin approval.
+4. From the organizer dashboard, choose one or more available physical rooms and confirm the allocation. Conflicts are returned as `409 VENUE_CONFLICT`; refresh availability and select again.
+5. Publish the allocated event. To reschedule, submit a revision, get it approved, then explicitly apply it. Canceling the event releases its rooms while keeping reservation history.
 
 ## Tests and checks
 
@@ -83,6 +101,7 @@ Use a separate PostgreSQL test database with `test` in its name and set `TEST_DA
 export TEST_DATABASE_URL='postgresql://<role>:<password>@localhost:5432/festos_test?schema=public'
 npm run db:migrate:test
 npm run test:integration
+npm run test:concurrency
 ```
 
 Other checks:
@@ -95,7 +114,7 @@ npm run db:validate
 npm run db:migrate:status
 ```
 
-The migration/test scripts refuse to use the configured development DB for integration tests. The integration suite uses only its dedicated database and scoped fixtures.
+The migration/test scripts refuse a database named differently from a dedicated test DB and check it against the configured development DB. Integration and concurrency suites use isolated fixtures. The concurrency suite launches 100 overlapping event reservations and verifies exactly one confirmed row remains.
 
 ## Repository structure
 
@@ -103,9 +122,9 @@ The migration/test scripts refuse to use the configured development DB for integ
 - `apps/api` — Express routes, CSRF, authentication and authorization middleware, rate limits, and admin bootstrap CLI
 - `apps/worker` — placeholder for a later milestone
 - `packages/database` — Prisma schema, migrations and PostgreSQL client
-- `packages/core` — shared auth and event services
+- `packages/core` — shared auth, event and venue services
 - `packages/shared` — environment validation and Zod schemas
 - `tests/unit`, `tests/integration`, `tests/concurrency`, `tests/load` — focused tests and later suite locations
 - `docs` — product, architecture, database, API, security, testing and roadmap references
 
-The API rate limiter currently uses process-local memory. Production-scale shared limits, email ownership checks, JWT revocation, physical venues, booking and waitlist behavior are outside the current scope.
+The API rate limiter currently uses process-local memory. Email ownership is not verified. JWT revocation, participant registrations, seat holds and waitlists remain outside Milestone 4.
