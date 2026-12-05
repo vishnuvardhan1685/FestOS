@@ -1,2 +1,2 @@
-// Shared business services will be added here in later milestones.
-export {};
+// Shared business services used by the API and worker.
+export * from './auth/index.js';

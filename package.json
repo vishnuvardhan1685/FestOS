@@ -11,13 +11,20 @@
     "packages/*"
   ],
   "scripts": {
+    "postinstall": "npm run db:generate",
     "dev:web": "npm run dev --workspace @festos/web",
     "dev:api": "npm run dev --workspace @festos/api",
     "build": "npm run build --workspace @festos/web",
     "lint": "eslint .",
     "test": "vitest run",
+    "test:integration": "node tests/run-integration.js",
     "db:generate": "npm run db:generate --workspace @festos/database",
-    "db:validate": "npm run db:validate --workspace @festos/database"
+    "db:validate": "npm run db:validate --workspace @festos/database",
+    "db:migrate:dev": "npm run db:migrate:dev --workspace @festos/database",
+    "db:migrate:status": "npm run db:migrate:status --workspace @festos/database",
+    "db:migrate:deploy": "npm run db:migrate:deploy --workspace @festos/database",
+    "db:migrate:test": "npm run db:migrate:test --workspace @festos/database",
+    "admin:bootstrap": "npm run admin:bootstrap --workspace @festos/api"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

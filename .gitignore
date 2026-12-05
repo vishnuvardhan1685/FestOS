@@ -9,3 +9,4 @@ coverage/
 npm-debug.log*
 *.log
 packages/database/src/generated/
+packages/database/src/generated/**
