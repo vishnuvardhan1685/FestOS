@@ -1,0 +1,12 @@
+# Engineering decisions
+- Modular monolith rather than microservices: shared transactions, lower operational cost; separate worker process for async work.
+- PostgreSQL rather than Redis locks: durable ACID, exclusion constraints for overlapping intervals, partial unique indexes for duplicates. Prisma for routine access, raw parameterized SQL for locks/advanced migrations.
+- Event-row serialization initially: simple strict FIFO and cross-table membership correctness; hot-event contention tradeoff. Measure before finer locking.
+- Five-minute persisted holds, not long-running DB locks; DB clock authoritative; delayed jobs plus reconciliation.
+- Single FIFO with room preference: deterministic fairness, accepts head-of-line blocking. Conservative event-wide direct-booking gate while waiting queue exists; may leave unrelated rooms idle. No weighted priorities or adjacency.
+- Counters for capacity, seat rows for exact selection; update both atomically. Same room for entire team.
+- Transactional outbox and BullMQ at-least-once processing; idempotent handlers, bounded retries, recovery. Redis not source of truth.
+- SSE invalidation and refetch rather than WebSockets for one-way updates. Cache optional; never authorize from cached availability.
+- JWT + opaque rotating refresh cookies; CSRF protections required. Verified email not proof of consent or external affiliation.
+- No migration engine for occupied venues; no Docker until final phase. Optional interest feature deferred.
+- Defaults introduced during consolidation: no occupied-event reschedule, admin-only status override, direct hold blocked by any waiting entry, existing holds may finish after registration closes but before event start, promoted members immutable. Review before implementing affected milestone; do not silently change.

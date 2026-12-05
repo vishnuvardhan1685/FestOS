@@ -1,0 +1,28 @@
+{
+  "name": "festos",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": "^20.19.0 || >=22.12.0"
+  },
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "dev:web": "npm run dev --workspace @festos/web",
+    "dev:api": "npm run dev --workspace @festos/api",
+    "build": "npm run build --workspace @festos/web",
+    "lint": "eslint .",
+    "test": "vitest run",
+    "db:generate": "npm run db:generate --workspace @festos/database",
+    "db:validate": "npm run db:validate --workspace @festos/database"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "eslint": "^10.16.0",
+    "supertest": "^7.1.4",
+    "vitest": "^5.1.2"
+  }
+}
