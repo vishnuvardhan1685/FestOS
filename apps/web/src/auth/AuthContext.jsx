@@ -36,6 +36,11 @@ export function AuthProvider({ children }) {
       setUser(result.user);
       return result.user;
     },
+    async register(fields) {
+      const result = await apiRequest('/auth/register', { method: 'POST', body: fields });
+      setUser(result.user);
+      return result.user;
+    },
     async logout() {
       await apiRequest('/auth/logout', { method: 'POST', body: {} });
       clearCsrfToken();

@@ -1,23 +1,19 @@
 # FestOS
 
-FestOS is a campus event scheduling and reservation platform for IIIT Sri City. This repository implements Milestones 1 and 2: the project foundation and identity/authentication.
+FestOS is a campus festival and event scheduling platform for IIIT Sri City. It currently includes project foundation, simplified authentication and Milestone 3 festival/event proposals. Venue allocation, registration and waitlists are future work.
 
-## Requirements
+## Local development on macOS
 
-- macOS with Node.js 22.12 or later and npm 10 or later (the checked environment uses Node 26.0.0 and npm 11.12.1)
-- PostgreSQL 14 or later
-- OpenSSL, available by default on macOS, to create a local signing secret
+Requirements: Node.js 22.12 or later, npm 10 or later, and PostgreSQL 17 (or a compatible PostgreSQL release).
 
-## Local setup
-
-Install PostgreSQL if needed, then start its local service:
+Install/start PostgreSQL if needed:
 
 ```sh
 brew install postgresql@17
 brew services start postgresql@17
 ```
 
-From the repository root, create the environment file and install dependencies:
+From the repository root:
 
 ```sh
 cp -n .env.example .env
@@ -25,23 +21,15 @@ npm install
 npm run db:generate
 ```
 
-Edit `.env` and set:
+Edit `.env` locally. Set `DATABASE_URL` to your local `festos_dev` database, for example `postgresql://<your-role>:<your-password>@localhost:5432/festos_dev?schema=public`. Set `JWT_ACCESS_SECRET` to a fresh random value (`openssl rand -hex 32`). Keep the values private; `.env` is ignored by Git. Vite uses `WEB_ORIGIN=http://localhost:5173` by default. `JWT_ACCESS_TTL_SECONDS` defaults to 86400 (24 hours).
 
-- `DATABASE_URL` to your local PostgreSQL database, for example `postgresql://<user>:<password>@localhost:5432/festos_dev?schema=public`. Use your own role and password; credentials are not included.
-- `JWT_ACCESS_SECRET` to a freshly generated value. Run `openssl rand -hex 32` and paste its output into `.env`. Keep `.env` private; it is ignored by Git.
-- `WEB_ORIGIN` to the browser origin used by Vite. The default is `http://localhost:5173`.
-
-Apply the current schema to your development database:
+Apply migrations to your local development database:
 
 ```sh
 npm run db:migrate:deploy
 ```
 
-`db:migrate:dev` is available when you need to author a new migration against a disposable development database. It is not needed for normal setup.
-
-## Start the applications
-
-In separate terminal windows, from the repository root:
+Start the backend and frontend in separate terminals:
 
 ```sh
 npm run dev:api
@@ -51,75 +39,73 @@ npm run dev:api
 npm run dev:web
 ```
 
-Open `http://localhost:5173`. Vite proxies `/api/v1` to the Express API at `http://127.0.0.1:4000`, keeping browser requests same-origin for local HttpOnly cookies.
+Visit `http://localhost:5173`. Vite proxies `/api/v1` to Express at `http://127.0.0.1:4000`. Health checks are `GET /api/v1/health/live` and `GET /api/v1/health/ready`.
 
-Health endpoints:
+## Accounts and permissions
 
-- `GET http://127.0.0.1:4000/api/v1/health/live` reports that the API process is responding.
-- `GET http://127.0.0.1:4000/api/v1/health/ready` checks PostgreSQL and returns `503` when it cannot connect.
+Register at `/register`. Accounts are active immediately. Email is normalized to lowercase; only the exact domain `iiits.in` classifies a user as INTERNAL. Other valid domains are EXTERNAL. This classification does not verify email ownership. Public registration always creates STUDENT accounts. A user can update their name and college, but not email, role or student classification.
 
-## Authentication flow
+Authentication uses Argon2id passwords and one HttpOnly JWT cookie, expiring after 24 hours by default. Sign in again after expiry. Logout clears the cookie but does not revoke a copied JWT before it expires. State-changing requests use CSRF protection.
 
-1. Open `/register` and submit your name, email, password, and college or institution.
-2. In development, FestOS places the verification message in an in-memory local mailbox. Use the link on the registration confirmation page to open it. The mailbox is available only in development, from loopback, and removes messages when read.
-3. Open the one-time verification link, then sign in at `/login`. Only a verified address whose exact domain is `iiits.in` is classified as `INTERNAL`; other verified addresses are `EXTERNAL`.
-4. Open `/profile` to view or update your name and college. Password recovery is available from the sign-in page.
+### Provision an admin
 
-No production email provider is configured in this milestone. In production mode, email-dependent operations return an explicit delivery-unavailable response instead of pretending an email was sent.
-
-### Provision the first admin
-
-Register and verify the initial admin account through the normal student flow. Then run:
+Run the CLI against the configured local database. To promote an existing registered account, set its email; to create one, also set name, college and a strong password. Password is read from the process environment and is never printed:
 
 ```sh
+FESTOS_ADMIN_EMAIL='admin@example.edu' npm run admin:bootstrap
+```
+
+For a new admin account, collect the password without echoing it or placing it in shell history:
+
+```sh
+export FESTOS_ADMIN_EMAIL='admin@example.edu'
+export FESTOS_ADMIN_NAME='FestOS Administrator'
+export FESTOS_ADMIN_COLLEGE='IIIT Sri City'
+read -s 'FESTOS_ADMIN_PASSWORD?Admin password (12+ characters): '
+export FESTOS_ADMIN_PASSWORD
 npm run admin:bootstrap
+unset FESTOS_ADMIN_PASSWORD FESTOS_ADMIN_EMAIL FESTOS_ADMIN_NAME FESTOS_ADMIN_COLLEGE
 ```
 
-Enter the verified account’s email at the terminal prompt. This local CLI promotes only an active, verified user and refuses to run if an admin already exists. Public registration never accepts a role field or grants admin access.
+Public registration cannot grant ADMIN. For an existing account, only the email environment variable is required.
 
-## Database and tests
+## Festival and event workflow
 
-Prisma models and the initial migration cover users, email verification tokens, password reset tokens, and rotating refresh-token sessions. Generated Prisma JavaScript is kept under the ignored `packages/database/src/generated` directory.
+An admin creates a festival and edition in `/admin`. An active INTERNAL student uses `/organizer` to submit an event proposal with dates, registration settings, team size and requested venue types. Admins can approve, reject or request changes on pending proposals. The event creator can assign active INTERNAL co-organizers by registered email.
 
-Run unit tests and health tests:
+Initial approval creates an APPROVED event that organizers see as awaiting venue allocation. There is no physical venue inventory in this milestone, so publishing returns `VENUE_CONFIRMATION_REQUIRED`. Approved revisions remain versioned without replacing the active approved configuration.
 
-```sh
-npm test
-```
+## Tests and checks
 
-Auth integration tests require a separate PostgreSQL database whose name contains `test` as a distinct segment. They refuse to run if that database name matches the configured development database. For example:
+Use a separate PostgreSQL test database with `test` in its name and set `TEST_DATABASE_URL`; never point it at your development database. Apply test migrations and run integration tests with:
 
 ```sh
-export TEST_DATABASE_URL='postgresql://<user>:<password>@localhost:5432/festos_auth_test?schema=public'
+export TEST_DATABASE_URL='postgresql://<role>:<password>@localhost:5432/festos_test?schema=public'
 npm run db:migrate:test
 npm run test:integration
 ```
 
-The integration suite deletes only the unique user fixtures it creates. It does not reset or clean the test database broadly, and its migration script refuses to target the configured development database.
-
 Other checks:
 
 ```sh
-npm run db:validate
-npm run db:generate
+npm test
 npm run lint
 npm run build
+npm run db:validate
+npm run db:migrate:status
 ```
 
-## Repository layout
+The migration/test scripts refuse to use the configured development DB for integration tests. The integration suite uses only its dedicated database and scoped fixtures.
 
-- `apps/web` — React/Vite landing, registration, sign-in, verification, password recovery, profile, and protected admin route
-- `apps/api` — Express API, auth and profile routes, CSRF/origin middleware, rate limits, and first-admin CLI
-- `apps/worker` — placeholder for background workers in a later milestone
-- `packages/database` — Prisma PostgreSQL schema, migration, generated client, and database access
-- `packages/core` — shared authentication services, password/token utilities, and development email adapter
-- `packages/shared` — environment validation and shared input schemas/constants
-- `tests/unit`, `tests/integration`, `tests/concurrency`, `tests/load` — authentication tests and later test-suite locations
-- `docs` — product, architecture, security, testing, and roadmap source documents
+## Repository structure
 
-## Current limitations
+- `apps/web` — React/Vite landing page, authentication, profile, published event browsing, organizer proposal and admin review workflows
+- `apps/api` — Express routes, CSRF, authentication and authorization middleware, rate limits, and admin bootstrap CLI
+- `apps/worker` — placeholder for a later milestone
+- `packages/database` — Prisma schema, migrations and PostgreSQL client
+- `packages/core` — shared auth and event services
+- `packages/shared` — environment validation and Zod schemas
+- `tests/unit`, `tests/integration`, `tests/concurrency`, `tests/load` — focused tests and later suite locations
+- `docs` — product, architecture, database, API, security, testing and roadmap references
 
-- Production email delivery requires a provider adapter; only the local development mailbox is implemented.
-- Rate limiting uses the process-local memory store and is intended for the single API process in this milestone.
-- Public account creation is student-only. The bootstrap CLI is the only supported first-admin provisioning path.
-- Event, venue, booking, waitlist, and organizer workflows remain outside this milestone.
+The API rate limiter currently uses process-local memory. Production-scale shared limits, email ownership checks, JWT revocation, physical venues, booking and waitlist behavior are outside the current scope.

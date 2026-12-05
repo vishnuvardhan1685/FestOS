@@ -1,310 +1,33 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { BrowserRouter, Link, Navigate, Route, Routes, useNavigate, useSearchParams } from 'react-router-dom';
+import { BrowserRouter, Link, Navigate, Route, Routes, useNavigate } from 'react-router-dom';
 import { AuthProvider, useAuth } from './auth/AuthContext.jsx';
 import { apiRequest } from './auth/api.js';
 import './styles.css';
 import './auth/auth.css';
 
 function Header() {
-  const { user, logout } = useAuth();
-  const navigate = useNavigate();
-  async function signOut() {
-    try {
-      await logout();
-      navigate('/');
-    } catch {
-      navigate('/login');
-    }
-  }
-  return (
-    <header className="auth-topbar">
-      <Link className="brand" to="/"><span className="brand-mark">F</span> festos</Link>
-      <nav aria-label="Account navigation">
-        {user ? <>
-          <Link to="/profile">My profile</Link>
-          {user.role === 'ADMIN' && <Link to="/admin">Admin</Link>}
-          <button className="nav-button" onClick={signOut}>Sign out</button>
-        </> : <>
-          <Link to="/login">Sign in</Link>
-          <Link className="nav-join" to="/register">Join FestOS <span aria-hidden="true">↗</span></Link>
-        </>}
-      </nav>
-    </header>
-  );
+  const { user, logout } = useAuth(); const navigate = useNavigate();
+  return <header className="auth-topbar"><Link className="brand" to="/"><span className="brand-mark">F</span> festos</Link><nav aria-label="Main navigation"><Link to="/events">Events</Link>{user?.role === 'STUDENT' && user?.studentType === 'INTERNAL' && <Link to="/organizer">Organizer</Link>}{user?.role === 'ADMIN' && <Link to="/admin">Admin</Link>}{user ? <><Link to="/profile">My profile</Link><button className="nav-button" onClick={async () => { await logout(); navigate('/'); }}>Sign out</button></> : <><Link to="/login">Sign in</Link><Link className="nav-join" to="/register">Join FestOS ↗</Link></>}</nav></header>;
 }
-
-function Notice({ children, kind = 'success' }) {
-  return children ? <p className={`auth-notice ${kind}`} role={kind === 'error' ? 'alert' : 'status'}>{children}</p> : null;
+function Notice({ children, kind = 'success' }) { return children ? <p className={`auth-notice ${kind}`} role={kind === 'error' ? 'alert' : 'status'}>{children}</p> : null; }
+function Field({ label, name, type = 'text', required = true, minLength, maxLength, defaultValue, options }) { return <label className="auth-field"><span>{label}</span>{options ? <select name={name} required={required} defaultValue={defaultValue}>{options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}</select> : <input name={name} type={type} required={required} minLength={minLength} maxLength={maxLength} defaultValue={defaultValue} />}</label>; }
+function AuthCard({ eyebrow, title, description, children, footer }) { return <main className="auth-page"><section className="auth-card"><p className="eyebrow"><span className="eyebrow-line" /> {eyebrow}</p><h1>{title}</h1><p className="auth-description">{description}</p>{children}<div className="auth-footer">{footer}</div></section></main>; }
+function LandingPage() { return <main className="page-shell"><section className="hero" id="home"><div className="hero-copy"><p className="eyebrow"><span className="eyebrow-line" /> YOUR CAMPUS, IN SESSION</p><h1>Make room<br />for <em>what’s next.</em></h1><p className="hero-description">The good ideas, the big stages, the last-minute plans. Find your next campus event and save your place.</p><Link className="primary-button" to="/events">Explore campus events ↗</Link><div className="hero-note"><span className="note-icon">✳</span><span>Made for the moments<br />that bring us together.</span></div></div><div className="hero-art" aria-label="Illustration of a lively campus gathering" role="img"><div className="sun-disc" /><div className="poster poster-back"><span>IDEAS<br />IN MOTION</span><small>OPEN AIR / 06</small></div><div className="poster poster-front"><small>FRIDAY / 4 PM</small><strong>THE<br />CAMPUS<br /><i>FEST</i></strong><span className="poster-stamp">COME<br />AS YOU<br />ARE ↗</span></div><div className="plant plant-left"><i /><i /><i /><b /></div><div className="plant plant-right"><i /><i /><i /><b /></div><div className="art-caption"><span>01 / THE QUAD</span><span>GOOD THINGS HAPPEN HERE</span></div><div className="spark spark-one">✳</div><div className="spark spark-two">✳</div></div></section><section className="discover"><div><p className="eyebrow muted">A LITTLE SOMETHING FOR EVERYONE</p><h2>Your campus is <em>calling.</em></h2></div><div className="discover-right"><p>Talks, performances, workshops and everything in between. The next good thing starts here.</p><Link className="text-link" to="/events">Browse events →</Link></div></section><footer><span>FESTOS <span className="footer-star">✳</span> IIIT SRI CITY</span><span>THE CAMPUS IS YOURS.</span></footer></main>; }
+function RegisterPage() { const { register } = useAuth(); const nav = useNavigate(); const [error, setError] = useState(''); const [busy, setBusy] = useState(false); async function submit(e) { e.preventDefault(); setBusy(true); setError(''); const f = new FormData(e.currentTarget); try { await register({ name: f.get('name'), email: f.get('email'), password: f.get('password'), collegeName: f.get('collegeName') }); nav('/events'); } catch (x) { setError(x.message); } finally { setBusy(false); } } return <AuthCard eyebrow="YOUR NEXT CHAPTER" title="Come on in." description="Create an account to find your place in the campus community." footer={<>Already have an account? <Link to="/login">Sign in</Link></>}><form className="auth-form" onSubmit={submit}><Notice kind="error">{error}</Notice><Field label="Full name" name="name" minLength={2} maxLength={120} /><Field label="Email address" name="email" type="email" maxLength={320} /><Field label="College or institution" name="collegeName" minLength={2} maxLength={160} /><Field label="Password" name="password" type="password" minLength={12} maxLength={128} /><p className="field-hint">Use at least 12 characters. An @iiits.in domain classifies the account as internal.</p><button className="primary-button form-button" disabled={busy}>{busy ? 'Creating account…' : 'Create account ↗'}</button></form></AuthCard>; }
+function LoginPage() { const { login } = useAuth(); const nav = useNavigate(); const [error, setError] = useState(''); async function submit(e) { e.preventDefault(); setError(''); const f = new FormData(e.currentTarget); try { await login(String(f.get('email')), String(f.get('password'))); nav('/events'); } catch (x) { setError(x.message); } } return <AuthCard eyebrow="GOOD TO SEE YOU" title="Welcome back." description="Sign in to continue." footer={<>New to FestOS? <Link to="/register">Create an account</Link></>}><form className="auth-form" onSubmit={submit}><Notice kind="error">{error}</Notice><Field label="Email address" name="email" type="email" /><Field label="Password" name="password" type="password" /><button className="primary-button form-button">Sign in ↗</button></form></AuthCard>; }
+function Protected({ children, admin = false, internal = false }) { const { user, loading } = useAuth(); if (loading) return <main className="auth-page">Checking your session…</main>; if (!user) return <Navigate to="/login" replace />; if (admin && user.role !== 'ADMIN') return <Navigate to="/events" replace />; if (internal && user.studentType !== 'INTERNAL') return <Navigate to="/events" replace />; return children; }
+function ProfilePage() { const { user, updateProfile } = useAuth(); const [notice, setNotice] = useState(''); return <AuthCard eyebrow="YOUR FESTOS PROFILE" title={`Hello, ${user.name.split(' ')[0]}.`} description="Your email, account role and student classification are managed by FestOS." footer={<Link to="/">Back to campus</Link>}><div className="profile-facts"><p><span>Email</span><strong>{user.email}</strong></p><p><span>Account</span><strong>{user.role} · {user.studentType}</strong></p></div><form className="auth-form" onSubmit={async (e) => { e.preventDefault(); const f = new FormData(e.currentTarget); try { await updateProfile({ name: f.get('name'), collegeName: f.get('collegeName') }); setNotice('Profile saved.'); } catch (x) { setNotice(x.message); } }}><Notice>{notice}</Notice><Field label="Full name" name="name" defaultValue={user.name} /><Field label="College or institution" name="collegeName" defaultValue={user.collegeName} /><button className="primary-button form-button">Save profile ↗</button></form></AuthCard>; }
+function EventList() { const { data: events, error } = useLoad('/events/published'); const { data: festivals } = useLoad('/festivals'); return <main className="auth-page"><section className="auth-card auth-card-wide"><p className="eyebrow">CAMPUS CALENDAR</p><h1>Festivals and events</h1><h2>Festival editions</h2>{festivals.map((festival)=><article className="mail-preview" key={festival.id}><h3>{festival.name}</h3><p>{festival.description}</p>{festival.editions.map((edition)=><p key={edition.id}><strong>{edition.name} · {edition.year}</strong>{edition.theme ? ` · ${edition.theme}` : ''} · {new Date(edition.startAt).toLocaleDateString()}–{new Date(edition.endAt).toLocaleDateString()}</p>)}</article>)}{!festivals.length && <p className="field-hint">No festivals have been scheduled yet.</p>}<h2>Published events</h2><Notice kind="error">{error}</Notice>{events.length ? events.map((e) => <article className="mail-preview" key={e.id}><h3>{e.activeApprovedProposal?.configuration.name}</h3><p>{e.edition?.festival?.name} · {e.edition?.name}</p><p>{e.activeApprovedProposal?.configuration.description}</p><p>{new Date(e.activeApprovedProposal.configuration.startAt).toLocaleString()}</p></article>) : !error && <p className="field-hint">No events have been published yet. Approved events appear after venue allocation is confirmed.</p>}</section></main>; }
+function useLoad(path) { const [data, setData] = useState([]); const [error, setError] = useState(''); const [reload, setReload] = useState(0); useEffect(() => { apiRequest(path).then(setData).catch((e) => setError(e.message)); }, [path, reload]); return { data, error, refresh: () => setReload((n) => n + 1) }; }
+const statuses = { DRAFT: 'Draft', APPROVED: 'Awaiting venue allocation', PUBLISHED: 'Published', CANCELLED: 'Cancelled' };
+function localDate(value) { return value ? new Date(value).toISOString().slice(0, 16) : ''; }
+function OrganizerPage() { const { data: events, error, refresh } = useLoad('/events/mine'); const { data: editions } = useLoad('/editions'); const { data: venues } = useLoad('/venue-types'); const [message, setMessage] = useState(''); const [busy, setBusy] = useState(false); const [selectedVenues, setSelectedVenues] = useState([]); const [revisionEvent, setRevisionEvent] = useState(null);
+  async function submit(e) { e.preventDefault(); setBusy(true); setMessage(''); const f = new FormData(e.currentTarget); const date = (key) => new Date(f.get(key)).toISOString(); const body = { name: f.get('name'), description: f.get('description'), category: f.get('category'), startAt: date('startAt'), endAt: date('endAt'), registrationOpenAt: date('registrationOpenAt'), registrationCloseAt: date('registrationCloseAt'), registrationType: f.get('registrationType'), bookingMode: f.get('bookingMode'), minTeamSize: Number(f.get('minTeamSize')), maxTeamSize: Number(f.get('maxTeamSize')), eligibility: f.get('eligibility'), venueRequirements: selectedVenues.map((id) => ({ venueTypeId: id, maxQuantity: 1 })) }; try { await apiRequest(revisionEvent ? `/events/${revisionEvent.id}/proposals` : `/events?editionId=${encodeURIComponent(f.get('edition'))}`, { method: 'POST', body }); setMessage('Proposal submitted for review.'); e.currentTarget.reset(); setRevisionEvent(null); setSelectedVenues([]); refresh(); } catch (x) { setMessage(x.message); } finally { setBusy(false); } }
+  return <main className="auth-page"><section className="auth-card auth-card-wide"><p className="eyebrow">INTERNAL STUDENT WORKSPACE</p><h1>Organizer dashboard</h1><Notice kind="error">{error}</Notice><Notice>{message}</Notice><h2>My events</h2>{events.map((event) => <article className="mail-preview" key={event.id}><strong>{event.name}</strong><p>{statuses[event.status] ?? event.status} · {event.edition?.festival?.name} {event.edition?.name}</p>{event.proposals?.map((p) => <p key={p.id}>Proposal v{p.version}: {p.status}{p.reviewComment ? ` — ${p.reviewComment}` : ''}</p>)}<button className="text-link" type="button" onClick={() => { setRevisionEvent(event); setSelectedVenues(event.proposals?.[0]?.configuration.venueRequirements?.map((r) => r.venueTypeId) ?? []); }}>Revise and resubmit ↗</button><form onSubmit={async (e) => { e.preventDefault(); const email = new FormData(e.currentTarget).get('email'); try { await apiRequest(`/events/${event.id}/organizers`, { method: 'POST', body: { email } }); setMessage('Organizer assigned.'); refresh(); } catch (x) { setMessage(x.message); } }}><Field label="Assign internal organizer by email" name="email" type="email"/><button className="primary-button form-button">Assign organizer</button></form></article>)}{!events.length && <p className="field-hint">You have no events yet.</p>}<h2>{revisionEvent ? 'Revise proposal' : 'Submit an event proposal'}</h2><form className="auth-form" key={revisionEvent?.id ?? 'new'} onSubmit={submit}><Field label="Festival edition" name="edition" required defaultValue={revisionEvent?.editionId ?? ''} options={[{value:'',label:'Choose an edition'}, ...editions.map((x) => ({value:x.id,label:`${x.festival.name} · ${x.name}`}))]} /><label className="auth-field"><span>Event name</span><input name="name" required minLength="2" maxLength="160" defaultValue={revisionEvent?.proposals?.[0]?.configuration.name ?? ''}/></label><label className="auth-field"><span>Description</span><textarea name="description" required minLength="10" maxLength="5000" defaultValue={revisionEvent?.proposals?.[0]?.configuration.description ?? ''}/></label><Field label="Category" name="category" required defaultValue={revisionEvent?.proposals?.[0]?.configuration.category ?? ''}/><Field label="Starts" name="startAt" type="datetime-local" defaultValue={localDate(revisionEvent?.proposals?.[0]?.configuration.startAt)}/><Field label="Ends" name="endAt" type="datetime-local" defaultValue={localDate(revisionEvent?.proposals?.[0]?.configuration.endAt)}/><Field label="Registration opens" name="registrationOpenAt" type="datetime-local" defaultValue={localDate(revisionEvent?.proposals?.[0]?.configuration.registrationOpenAt)}/><Field label="Registration closes" name="registrationCloseAt" type="datetime-local" defaultValue={localDate(revisionEvent?.proposals?.[0]?.configuration.registrationCloseAt)}/><Field label="Registration type" name="registrationType" defaultValue={revisionEvent?.proposals?.[0]?.configuration.registrationType ?? 'INDIVIDUAL'} options={['INDIVIDUAL','TEAM','BOTH'].map((v)=>({value:v,label:v}))}/><Field label="Booking mode" name="bookingMode" defaultValue={revisionEvent?.proposals?.[0]?.configuration.bookingMode ?? 'CAPACITY'} options={['CAPACITY','EXACT_SEAT'].map((v)=>({value:v,label:v}))}/><Field label="Minimum team size" name="minTeamSize" type="number" defaultValue={revisionEvent?.proposals?.[0]?.configuration.minTeamSize ?? 1}/><Field label="Maximum team size (up to five)" name="maxTeamSize" type="number" defaultValue={revisionEvent?.proposals?.[0]?.configuration.maxTeamSize ?? 1}/><Field label="Eligibility" name="eligibility" defaultValue={revisionEvent?.proposals?.[0]?.configuration.eligibility ?? 'ALL'} options={['INTERNAL_ONLY','EXTERNAL_ONLY','ALL'].map((v)=>({value:v,label:v}))}/><label className="auth-field"><span>Venue types (one room requested for each selected type)</span><select multiple value={selectedVenues} onChange={(e)=>setSelectedVenues([...e.target.selectedOptions].map((o)=>o.value))}>{venues.map((v)=><option key={v.id} value={v.id}>{v.name}</option>)}</select></label><button className="primary-button form-button" disabled={busy || !selectedVenues.length}>{busy ? 'Submitting…' : revisionEvent ? 'Submit revision ↗' : 'Submit proposal ↗'}</button></form></section></main>;
 }
-
-function Field({ label, type = 'text', name, autoComplete, required = true, minLength, maxLength, defaultValue }) {
-  return <label className="auth-field">
-    <span>{label}</span>
-    <input name={name} type={type} autoComplete={autoComplete} required={required} minLength={minLength} maxLength={maxLength} defaultValue={defaultValue} />
-  </label>;
-}
-
-function AuthCard({ eyebrow, title, description, children, footer }) {
-  return <main className="auth-page">
-    <section className="auth-card">
-      <p className="eyebrow"><span className="eyebrow-line" /> {eyebrow}</p>
-      <h1>{title}</h1>
-      <p className="auth-description">{description}</p>
-      {children}
-      <div className="auth-footer">{footer}</div>
-    </section>
-  </main>;
-}
-
-function LandingPage() {
-  return <main className="page-shell">
-    <section className="hero" id="home">
-      <div className="hero-copy">
-        <p className="eyebrow"><span className="eyebrow-line" /> YOUR CAMPUS, IN SESSION</p>
-        <h1>Make room<br />for <em>what’s next.</em></h1>
-        <p className="hero-description">The good ideas, the big stages, the last-minute plans. Find your next campus event and save your place.</p>
-        <Link className="primary-button" to="/register">Join the campus community <span aria-hidden="true">↗</span></Link>
-        <div className="hero-note"><span className="note-icon">✳</span><span>Made for the moments<br />that bring us together.</span></div>
-      </div>
-      <div className="hero-art" aria-label="Illustration of a lively campus gathering" role="img">
-        <div className="sun-disc" />
-        <div className="poster poster-back"><span>IDEAS<br />IN MOTION</span><small>OPEN AIR / 06</small></div>
-        <div className="poster poster-front"><small>FRIDAY / 4 PM</small><strong>THE<br />CAMPUS<br /><i>FEST</i></strong><span className="poster-stamp">COME<br />AS YOU<br />ARE ↗</span></div>
-        <div className="plant plant-left"><i /><i /><i /><b /></div>
-        <div className="plant plant-right"><i /><i /><i /><b /></div>
-        <div className="art-caption"><span>01 / THE QUAD</span><span>GOOD THINGS HAPPEN HERE</span></div>
-        <div className="spark spark-one">✳</div><div className="spark spark-two">✳</div>
-      </div>
-    </section>
-    <section className="discover">
-      <div><p className="eyebrow muted">A LITTLE SOMETHING FOR EVERYONE</p><h2>Your campus is <em>calling.</em></h2></div>
-      <div className="discover-right"><p>Talks, performances, workshops and everything in between. The next good thing starts here.</p><Link className="text-link" to="/login">Sign in to FestOS <span aria-hidden="true">→</span></Link></div>
-    </section>
-    <footer><span>FESTOS <span className="footer-star">✳</span> IIIT SRI CITY</span><span>THE CAMPUS IS YOURS.</span></footer>
-  </main>;
-}
-
-function RegisterPage() {
-  const [error, setError] = useState('');
-  const [delivery, setDelivery] = useState('');
-  const [registeredEmail, setRegisteredEmail] = useState('');
-  const [busy, setBusy] = useState(false);
-  async function submit(event) {
-    event.preventDefault();
-    setError('');
-    setBusy(true);
-    const form = new FormData(event.currentTarget);
-    try {
-      const email = String(form.get('email'));
-      const result = await apiRequest('/auth/register', {
-        method: 'POST',
-        body: {
-          name: form.get('name'),
-          email,
-          password: form.get('password'),
-          collegeName: form.get('collegeName'),
-        },
-      });
-      setRegisteredEmail(email);
-      setDelivery(result.delivery);
-    } catch (requestError) { setError(requestError.message); }
-    finally { setBusy(false); }
-  }
-  return <AuthCard eyebrow="YOUR NEXT CHAPTER" title={delivery ? 'Check your inbox.' : 'Come on in.'} description={delivery ? 'Your account is ready. Verify your email before signing in.' : 'Create an account to find your place in the campus community.'} footer={<>Already have an account? <Link to="/login">Sign in</Link></>}>
-    {delivery ? <>
-      <Notice>{delivery === 'development_mailbox' ? 'A local development email is ready to view.' : 'Verification instructions have been sent.'}</Notice>
-      {delivery === 'development_mailbox' && <Link className="primary-button form-button" to={`/dev-mailbox?email=${encodeURIComponent(registeredEmail)}`}>Open local inbox <span aria-hidden="true">↗</span></Link>}
-      <Link className="text-link" to="/login">Continue to sign in →</Link>
-    </> : <form className="auth-form" onSubmit={submit}>
-      <Notice kind="error">{error}</Notice>
-      <Field label="Full name" name="name" autoComplete="name" minLength={2} maxLength={120} />
-      <Field label="Email address" name="email" type="email" autoComplete="email" maxLength={320} />
-      <Field label="College or institution" name="collegeName" autoComplete="organization" minLength={2} maxLength={160} />
-      <Field label="Password" name="password" type="password" autoComplete="new-password" minLength={12} maxLength={128} />
-      <p className="field-hint">Use at least 12 characters. Internal student status is assigned only after verifying an @iiits.in address.</p>
-      <button className="primary-button form-button" type="submit" disabled={busy}>{busy ? 'Creating account…' : 'Create account'} <span aria-hidden="true">↗</span></button>
-    </form>}
-  </AuthCard>;
-}
-
-function LoginPage() {
-  const { login } = useAuth();
-  const navigate = useNavigate();
-  const [error, setError] = useState('');
-  const [busy, setBusy] = useState(false);
-  async function submit(event) {
-    event.preventDefault();
-    setError('');
-    setBusy(true);
-    const form = new FormData(event.currentTarget);
-    try {
-      await login(String(form.get('email')), String(form.get('password')));
-      navigate('/profile');
-    } catch (requestError) { setError(requestError.message); }
-    finally { setBusy(false); }
-  }
-  return <AuthCard eyebrow="GOOD TO SEE YOU" title="Welcome back." description="Sign in with your verified email to continue." footer={<>New to FestOS? <Link to="/register">Create an account</Link></>}>
-    <form className="auth-form" onSubmit={submit}>
-      <Notice kind="error">{error}</Notice>
-      <Field label="Email address" name="email" type="email" autoComplete="email" />
-      <Field label="Password" name="password" type="password" autoComplete="current-password" />
-      <div className="form-inline-link"><Link to="/forgot-password">Forgot password?</Link></div>
-      <button className="primary-button form-button" type="submit" disabled={busy}>{busy ? 'Signing in…' : 'Sign in'} <span aria-hidden="true">↗</span></button>
-    </form>
-  </AuthCard>;
-}
-
-function VerifyEmailPage() {
-  const [params] = useSearchParams();
-  const token = params.get('token');
-  const [message, setMessage] = useState('Verifying your email…');
-  const [error, setError] = useState(false);
-  const started = useRef(false);
-  useEffect(() => {
-    if (started.current) return;
-    started.current = true;
-    if (!token) { setError(true); setMessage('This verification link is missing its token.'); return; }
-    apiRequest('/auth/verify-email', { method: 'POST', body: { token } })
-      .then(() => setMessage('Your email is verified. You can sign in now.'))
-      .catch((requestError) => { setError(true); setMessage(requestError.message); });
-  }, [token]);
-  return <AuthCard eyebrow="ONE QUICK CHECK" title={error ? 'Link needs attention.' : 'Almost there.'} description={message} footer={<Link to="/login">Go to sign in</Link>}>
-    <Notice kind={error ? 'error' : 'success'}>{message}</Notice>
-    {error && <Link className="text-link" to="/resend-verification">Send another verification email →</Link>}
-  </AuthCard>;
-}
-
-function ResendVerificationPage() {
-  const [message, setMessage] = useState('');
-  const [error, setError] = useState('');
-  async function submit(event) {
-    event.preventDefault();
-    setMessage(''); setError('');
-    const email = new FormData(event.currentTarget).get('email');
-    try {
-      const result = await apiRequest('/auth/resend-verification', { method: 'POST', body: { email } });
-      setMessage(result.message);
-    } catch (requestError) { setError(requestError.message); }
-  }
-  return <AuthCard eyebrow="EMAIL VERIFICATION" title="Try a fresh link." description="Enter the email address used for your account." footer={<Link to="/login">Back to sign in</Link>}>
-    <form className="auth-form" onSubmit={submit}><Notice kind="error">{error}</Notice><Notice>{message}</Notice><Field label="Email address" name="email" type="email" autoComplete="email" /><button className="primary-button form-button" type="submit">Send verification email <span aria-hidden="true">↗</span></button></form>
-  </AuthCard>;
-}
-
-function ForgotPasswordPage() {
-  const [message, setMessage] = useState('');
-  const [error, setError] = useState('');
-  async function submit(event) {
-    event.preventDefault(); setMessage(''); setError('');
-    const email = new FormData(event.currentTarget).get('email');
-    try {
-      const result = await apiRequest('/auth/forgot-password', { method: 'POST', body: { email } });
-      setMessage(result.message);
-    } catch (requestError) { setError(requestError.message); }
-  }
-  return <AuthCard eyebrow="ACCOUNT RECOVERY" title="Let’s get you back." description="Enter your account email. If it matches an active verified account, we’ll send a reset link." footer={<Link to="/login">Back to sign in</Link>}>
-    <form className="auth-form" onSubmit={submit}><Notice kind="error">{error}</Notice><Notice>{message}</Notice><Field label="Email address" name="email" type="email" autoComplete="email" /><button className="primary-button form-button" type="submit">Send reset link <span aria-hidden="true">↗</span></button></form>
-  </AuthCard>;
-}
-
-function ResetPasswordPage() {
-  const [params] = useSearchParams();
-  const token = params.get('token');
-  const navigate = useNavigate();
-  const [error, setError] = useState('');
-  const [busy, setBusy] = useState(false);
-  async function submit(event) {
-    event.preventDefault(); setError(''); setBusy(true);
-    const password = new FormData(event.currentTarget).get('password');
-    try {
-      await apiRequest('/auth/reset-password', { method: 'POST', body: { token, password } });
-      navigate('/login', { state: { notice: 'Password updated. Sign in with your new password.' } });
-    } catch (requestError) { setError(requestError.message); }
-    finally { setBusy(false); }
-  }
-  return <AuthCard eyebrow="ACCOUNT RECOVERY" title="Choose a new password." description="Reset links expire after one hour and can only be used once." footer={<Link to="/login">Back to sign in</Link>}>
-    {!token ? <Notice kind="error">This password reset link is missing its token.</Notice> : <form className="auth-form" onSubmit={submit}><Notice kind="error">{error}</Notice><Field label="New password" name="password" type="password" autoComplete="new-password" minLength={12} maxLength={128} /><button className="primary-button form-button" type="submit" disabled={busy}>{busy ? 'Updating…' : 'Update password'} <span aria-hidden="true">↗</span></button></form>}
-  </AuthCard>;
-}
-
-function ProtectedRoute({ children, admin = false }) {
-  const { user, loading } = useAuth();
-  if (loading) return <main className="auth-page"><p className="auth-loading">Checking your session…</p></main>;
-  if (!user) return <Navigate to="/login" replace />;
-  if (admin && user.role !== 'ADMIN') return <Navigate to="/profile" replace />;
-  return children;
-}
-
-function ProfilePage() {
-  const { user, updateProfile } = useAuth();
-  const [message, setMessage] = useState('');
-  const [error, setError] = useState('');
-  const [busy, setBusy] = useState(false);
-  async function submit(event) {
-    event.preventDefault(); setMessage(''); setError(''); setBusy(true);
-    const form = new FormData(event.currentTarget);
-    try {
-      await updateProfile({ name: form.get('name'), collegeName: form.get('collegeName') });
-      setMessage('Profile saved.');
-    } catch (requestError) { setError(requestError.message); }
-    finally { setBusy(false); }
-  }
-  return <AuthCard eyebrow="YOUR FESTOS PROFILE" title={`Hello, ${user.name.split(' ')[0]}.`} description="Your email and account role are managed securely by FestOS." footer={<Link to="/">Back to campus</Link>}>
-    <div className="profile-facts"><p><span>Email</span><strong>{user.email}</strong></p><p><span>Account</span><strong>{user.role} · {user.studentType ?? 'verification pending'}</strong></p><p><span>Email verified</span><strong>{user.emailVerifiedAt ? 'Yes' : 'No'}</strong></p></div>
-    <form className="auth-form" onSubmit={submit}><Notice>{message}</Notice><Notice kind="error">{error}</Notice><Field label="Full name" name="name" autoComplete="name" minLength={2} maxLength={120} defaultValue={user.name} /><Field label="College or institution" name="collegeName" autoComplete="organization" minLength={2} maxLength={160} defaultValue={user.collegeName} /><button className="primary-button form-button" type="submit" disabled={busy}>{busy ? 'Saving…' : 'Save profile'} <span aria-hidden="true">↗</span></button></form>
-  </AuthCard>;
-}
-
-function DevelopmentMailboxPage() {
-  const [params] = useSearchParams();
-  const initialEmail = params.get('email') ?? '';
-  const [messages, setMessages] = useState([]);
-  const [error, setError] = useState('');
-  const [busy, setBusy] = useState(false);
-  async function loadMailbox(event) {
-    event.preventDefault(); setError(''); setBusy(true); setMessages([]);
-    try {
-      const email = String(new FormData(event.currentTarget).get('email') ?? '');
-      const query = new URLSearchParams({ email });
-      const result = await apiRequest(`/dev/mailbox?${query}`);
-      setMessages(result.messages);
-    } catch (requestError) { setError(requestError.message); }
-    finally { setBusy(false); }
-  }
-  return <AuthCard eyebrow="LOCAL DEVELOPMENT ONLY" title="Your local inbox." description="Messages are held in memory by the development server and removed when viewed. This inbox is disabled in production." footer={<Link to="/login">Back to sign in</Link>}>
-    <form className="auth-form" onSubmit={loadMailbox}><Notice kind="error">{error}</Notice><Field label="Email address" name="email" type="email" autoComplete="email" required={false} defaultValue={initialEmail} /><button className="primary-button form-button" type="submit" disabled={busy}>{busy ? 'Checking…' : 'Check local inbox'} <span aria-hidden="true">↗</span></button></form>
-    <div className="mailbox-list">{messages.map((message) => <article className="mail-preview" key={message.id}><p>{message.subject}</p><a href={message.link}>Open this one-time link →</a></article>)}{messages.length === 0 && !busy && <p className="field-hint">No unread development messages for this address.</p>}</div>
-  </AuthCard>;
-}
-
-function AdminPage() {
-  const { user } = useAuth();
-  return <AuthCard eyebrow="FESTOS ADMIN" title="Admin access active." description={`This account has the ${user.role} role. Admin account management is limited to the documented bootstrap process.`} footer={<Link to="/profile">Back to your profile</Link>}><Notice>Admin account: {user.email}</Notice></AuthCard>;
-}
-
-function AppRoutes() {
-  const { user } = useAuth();
-  return <>
-    <Header />
-    <Routes>
-      <Route path="/" element={<LandingPage />} />
-      <Route path="/register" element={user ? <Navigate to="/profile" replace /> : <RegisterPage />} />
-      <Route path="/login" element={user ? <Navigate to="/profile" replace /> : <LoginPage />} />
-      <Route path="/verify-email" element={<VerifyEmailPage />} />
-      <Route path="/resend-verification" element={<ResendVerificationPage />} />
-      <Route path="/forgot-password" element={<ForgotPasswordPage />} />
-      <Route path="/reset-password" element={<ResetPasswordPage />} />
-      <Route path="/dev-mailbox" element={<DevelopmentMailboxPage />} />
-      <Route path="/profile" element={<ProtectedRoute><ProfilePage /></ProtectedRoute>} />
-      <Route path="/admin" element={<ProtectedRoute admin><AdminPage /></ProtectedRoute>} />
-      <Route path="*" element={<Navigate to="/" replace />} />
-    </Routes>
-  </>;
-}
-
-function App() {
-  return <BrowserRouter><AuthProvider><AppRoutes /></AuthProvider></BrowserRouter>;
-}
-
-createRoot(document.getElementById('root')).render(<React.StrictMode><App /></React.StrictMode>);
+function AdminPage() { const { data: festivals, refresh: reloadFestivals } = useLoad('/festivals'); const { data: editions, refresh: reloadEditions } = useLoad('/editions'); const { data: proposals, error, refresh } = useLoad('/proposals'); const [message, setMessage] = useState(''); async function createFestival(e) { e.preventDefault(); const f=new FormData(e.currentTarget); try { await apiRequest('/festivals',{method:'POST',body:{name:f.get('name'),slug:f.get('slug'),description:f.get('description')||null}}); setMessage('Festival created.'); e.currentTarget.reset(); reloadFestivals(); } catch(x){setMessage(x.message);} } async function createEdition(e) { e.preventDefault(); const f=new FormData(e.currentTarget); try { await apiRequest('/editions',{method:'POST',body:{festivalId:f.get('festivalId'),name:f.get('name'),year:Number(f.get('year')),theme:f.get('theme')||null,description:f.get('description')||null,startAt:new Date(f.get('startAt')).toISOString(),endAt:new Date(f.get('endAt')).toISOString()}}); setMessage('Edition created.'); e.currentTarget.reset(); reloadEditions(); } catch(x){setMessage(x.message);} } async function review(id,action) { const comment=action==='APPROVED'?null:globalThis.prompt('Review comment:'); if(action!=='APPROVED'&&!comment)return; try { await apiRequest(`/proposals/${id}/review`,{method:'POST',body:{action,comment}}); setMessage(`Proposal ${action.toLowerCase()}.`); refresh(); } catch(x){setMessage(x.message);} } async function editFestival(f) { const name=globalThis.prompt('Festival name',f.name); if(!name)return; const slug=globalThis.prompt('URL slug',f.slug); if(!slug)return; const description=globalThis.prompt('Description',f.description??''); try { await apiRequest(`/festivals/${f.id}`,{method:'PATCH',body:{name,slug,description}}); setMessage('Festival updated.'); reloadFestivals(); } catch(x){setMessage(x.message);} } async function editEdition(x) { const name=globalThis.prompt('Edition name',x.name); if(!name)return; const year=Number(globalThis.prompt('Year',String(x.year))); const theme=globalThis.prompt('Theme',x.theme??''); const description=globalThis.prompt('Description',x.description??''); const startAt=globalThis.prompt('Start time (ISO format)',new Date(x.startAt).toISOString()); const endAt=globalThis.prompt('End time (ISO format)',new Date(x.endAt).toISOString()); try { await apiRequest(`/editions/${x.id}`,{method:'PATCH',body:{festivalId:x.festivalId,name,year,theme:theme||null,description:description||null,startAt:new Date(startAt).toISOString(),endAt:new Date(endAt).toISOString()}}); setMessage('Edition updated.'); reloadEditions(); } catch(error){setMessage(error.message);} }
+ return <main className="auth-page"><section className="auth-card auth-card-wide"><p className="eyebrow">FESTOS ADMIN</p><h1>Festival management</h1><Notice>{message}</Notice><Notice kind="error">{error}</Notice><h2>Festivals</h2>{festivals.map((f)=><p key={f.id}><strong>{f.name}</strong> · {f.slug} <button className="text-link" onClick={()=>editFestival(f)}>Edit</button></p>)}<form className="auth-form" onSubmit={createFestival}><h3>Create festival</h3><Field label="Name" name="name"/><Field label="URL slug" name="slug"/><label className="auth-field"><span>Description</span><textarea name="description"/></label><button className="primary-button form-button">Create festival</button></form><form className="auth-form" onSubmit={createEdition}><h3>Create edition</h3><Field label="Festival" name="festivalId" options={[{value:'',label:'Choose festival'},...festivals.map((f)=>({value:f.id,label:f.name}))]}/><Field label="Name" name="name"/><Field label="Year" name="year" type="number"/><Field label="Theme" name="theme" required={false}/><Field label="Starts" name="startAt" type="datetime-local"/><Field label="Ends" name="endAt" type="datetime-local"/><button className="primary-button form-button">Create edition</button></form><h2>Editions</h2>{editions.map((x)=><p key={x.id}>{x.festival.name} · {x.name} ({x.year}) <button className="text-link" onClick={()=>editEdition(x)}>Edit</button></p>)}<h2>Pending proposals ({proposals.filter((p)=>p.status==='PENDING').length})</h2>{proposals.filter((p)=>p.status==='PENDING').map((p)=><article className="mail-preview" key={p.id}><h3>{p.configuration.name}</h3><p>{p.event.edition.festival.name} · {p.event.edition.name} · revision {p.version}</p><p>{p.configuration.description}</p><p>Venue requirements: {p.venueRequirements.map((r)=>`${r.venueType.name} × ${r.maxQuantity}`).join(', ')}</p><div className="form-actions"><button className="primary-button" onClick={()=>review(p.id,'APPROVED')}>Approve</button><button className="primary-button" onClick={()=>review(p.id,'CHANGES_REQUESTED')}>Request changes</button><button className="primary-button" onClick={()=>review(p.id,'REJECTED')}>Reject</button></div></article>)}{!proposals.some((p)=>p.status==='PENDING') && <p className="field-hint">No pending proposals.</p>}<h2>Review history</h2>{proposals.filter((p)=>p.status!=='PENDING').map((p)=><p key={p.id}>{p.event.name} · revision {p.version} · {p.status}{p.reviewComment ? ` — ${p.reviewComment}` : ''} · {p.reviewer?.name ?? 'No reviewer'}</p>)}</section></main>; }
+function RoutesView() { const { user } = useAuth(); return <><Header/><Routes><Route path="/" element={<LandingPage/>}/><Route path="/register" element={user?<Navigate to="/events" replace/>:<RegisterPage/>}/><Route path="/login" element={user?<Navigate to="/events" replace/>:<LoginPage/>}/><Route path="/profile" element={<Protected><ProfilePage/></Protected>}/><Route path="/events" element={<EventList/>}/><Route path="/organizer" element={<Protected internal><OrganizerPage/></Protected>}/><Route path="/admin" element={<Protected admin><AdminPage/></Protected>}/><Route path="*" element={<Navigate to="/" replace/>}/></Routes></>; }
+function App(){return <BrowserRouter><AuthProvider><RoutesView/></AuthProvider></BrowserRouter>;}
+createRoot(document.getElementById('root')).render(<React.StrictMode><App/></React.StrictMode>);

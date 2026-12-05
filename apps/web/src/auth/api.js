@@ -21,7 +21,7 @@ export function clearCsrfToken() {
   csrfToken = undefined;
 }
 
-export async function apiRequest(path, { method = 'GET', body } = {}, allowRefresh = true) {
+export async function apiRequest(path, { method = 'GET', body } = {}) {
   const headers = { Accept: 'application/json' };
   const normalizedMethod = method.toUpperCase();
   if (body !== undefined) headers['Content-Type'] = 'application/json';
@@ -36,14 +36,7 @@ export async function apiRequest(path, { method = 'GET', body } = {}, allowRefre
   const result = response.status === 204 ? null : await response.json();
   if (!response.ok) {
     const error = new ApiError(response.status, result?.error?.code, result?.error?.message ?? 'The request could not be completed');
-    if (response.status === 401 && allowRefresh && !path.startsWith('/auth/')) {
-      try {
-        await apiRequest('/auth/refresh', { method: 'POST', body: {} }, false);
-        return apiRequest(path, { method, body }, false);
-      } catch {
-        clearCsrfToken();
-      }
-    }
+    if (response.status === 401) clearCsrfToken();
     throw error;
   }
   return result?.data;

@@ -1,4 +1,4 @@
-import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
+import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { jwtVerify, SignJWT } from 'jose';
 import { INTERNAL_STUDENT_EMAIL_DOMAIN } from '@festos/shared';
 import { authConfigurationError } from './errors.js';
@@ -15,22 +15,14 @@ export function classifyStudentEmail(email) {
   return at > 0 && normalized.slice(at + 1) === INTERNAL_STUDENT_EMAIL_DOMAIN ? 'INTERNAL' : 'EXTERNAL';
 }
 
-export function createOpaqueToken() {
-  return randomBytes(32).toString('base64url');
-}
-
-export function hashOpaqueToken(token) {
-  return createHash('sha256').update(token).digest('hex');
-}
-
 function secretBytes(secret) {
   if (!secret || secret.length < 32) throw authConfigurationError();
   return encoder.encode(secret);
 }
 
-export async function createAccessToken({ userId, familyId, secret, now = new Date(), ttlSeconds = 900 }) {
+export async function createAccessToken({ userId, secret, now = new Date(), ttlSeconds = 86400 }) {
   const issuedAt = Math.floor(now.getTime() / 1000);
-  return new SignJWT({ sid: familyId })
+  return new SignJWT({})
     .setProtectedHeader({ alg: 'HS256', typ: 'JWT' })
     .setSubject(userId)
     .setIssuer('festos')
@@ -47,10 +39,10 @@ export async function verifyAccessToken(token, { secret, now = new Date() }) {
     algorithms: ['HS256'],
     currentDate: now,
   });
-  if (typeof payload.sub !== 'string' || typeof payload.sid !== 'string') {
+  if (typeof payload.sub !== 'string') {
     throw new Error('Invalid access token claims');
   }
-  return { userId: payload.sub, familyId: payload.sid };
+  return { userId: payload.sub };
 }
 
 export function createCsrfToken(secret) {

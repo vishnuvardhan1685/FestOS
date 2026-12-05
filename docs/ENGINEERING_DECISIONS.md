@@ -7,6 +7,8 @@
 - Counters for capacity, seat rows for exact selection; update both atomically. Same room for entire team.
 - Transactional outbox and BullMQ at-least-once processing; idempotent handlers, bounded retries, recovery. Redis not source of truth.
 - SSE invalidation and refetch rather than WebSockets for one-way updates. Cache optional; never authorize from cached availability.
-- JWT + opaque rotating refresh cookies; CSRF protections required. Verified email not proof of consent or external affiliation.
+- One expiring JWT HttpOnly cookie (24 hours by default), with CSRF protection for cookie-authenticated mutations. Logout clears the cookie; copied JWTs remain valid to expiry. Exact email-domain classification is not ownership verification. Do not add refresh or email verification flows absent a revised requirement.
+- Simplified authentication is deliberately scoped for a college project: Argon2id, normalized email, student-only public registration, and an admin provisioning CLI.
+- Milestone 3 proposal configurations are immutable JSON snapshots with normalized venue requirements. First approval establishes active configuration; approving later revisions does not replace that active configuration before a safe venue-aware activation workflow exists.
 - No migration engine for occupied venues; no Docker until final phase. Optional interest feature deferred.
 - Defaults introduced during consolidation: no occupied-event reschedule, admin-only status override, direct hold blocked by any waiting entry, existing holds may finish after registration closes but before event start, promoted members immutable. Review before implementing affected milestone; do not silently change.

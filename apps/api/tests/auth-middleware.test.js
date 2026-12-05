@@ -1,23 +1,16 @@
 import { describe, expect, it } from 'vitest';
-import { requireInternalStudent, requireRole, requireVerifiedEmail } from '../src/middleware/auth.js';
+import { requireInternalStudent, requireRole } from '../src/middleware/auth.js';
 
-function runMiddleware(middleware, user) {
-  const request = { user };
-  let error;
-  middleware(request, {}, (nextError) => { error = nextError; });
-  return error;
-}
-
+function run(middleware, user) { let error; middleware({ user }, {}, (value) => { error = value; }); return error; }
 describe('authorization middleware', () => {
-  it('requires verified internal student status', () => {
-    expect(runMiddleware(requireInternalStudent, { studentType: 'EXTERNAL', emailVerifiedAt: new Date() }).status).toBe(403);
-    expect(runMiddleware(requireInternalStudent, { studentType: 'INTERNAL', emailVerifiedAt: null }).status).toBe(403);
-    expect(runMiddleware(requireInternalStudent, { studentType: 'INTERNAL', emailVerifiedAt: new Date() })).toBeUndefined();
+  it('allows only active internal accounts for internal actions', () => {
+    expect(run(requireInternalStudent, { isActive: true, studentType: 'EXTERNAL' }).status).toBe(403);
+    expect(run(requireInternalStudent, { isActive: false, studentType: 'INTERNAL' }).status).toBe(403);
+    expect(run(requireInternalStudent, { isActive: true, role: 'ADMIN', studentType: 'INTERNAL' }).status).toBe(403);
+    expect(run(requireInternalStudent, { isActive: true, role: 'STUDENT', studentType: 'INTERNAL' })).toBeUndefined();
   });
-
-  it('requires verified email and the specified role', () => {
-    expect(runMiddleware(requireVerifiedEmail, { emailVerifiedAt: null }).code).toBe('EMAIL_NOT_VERIFIED');
-    expect(runMiddleware(requireRole('ADMIN'), { role: 'STUDENT' }).code).toBe('FORBIDDEN');
-    expect(runMiddleware(requireRole('ADMIN'), { role: 'ADMIN' })).toBeUndefined();
+  it('checks the requested role', () => {
+    expect(run(requireRole('ADMIN'), { role: 'STUDENT' }).code).toBe('FORBIDDEN');
+    expect(run(requireRole('ADMIN'), { role: 'ADMIN' })).toBeUndefined();
   });
 });

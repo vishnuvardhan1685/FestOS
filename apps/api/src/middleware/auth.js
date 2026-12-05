@@ -13,14 +13,9 @@ export function requireAuth(authService) {
   };
 }
 
-export function requireVerifiedEmail(request, _response, next) {
-  if (!request.user?.emailVerifiedAt) return next(new AuthError(403, 'EMAIL_NOT_VERIFIED', 'Verify your email to access this resource'));
-  return next();
-}
-
 export function requireInternalStudent(request, _response, next) {
-  if (!request.user?.emailVerifiedAt || request.user.studentType !== 'INTERNAL') {
-    return next(new AuthError(403, 'INTERNAL_STUDENT_REQUIRED', 'This action is available to verified IIIT Sri City students'));
+  if (!request.user?.isActive || request.user.role !== 'STUDENT' || request.user.studentType !== 'INTERNAL') {
+    return next(new AuthError(403, 'INTERNAL_STUDENT_REQUIRED', 'This action is available to active IIIT Sri City student accounts'));
   }
   return next();
 }

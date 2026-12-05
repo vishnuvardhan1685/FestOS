@@ -15,7 +15,7 @@ flowchart TD
 
 Monorepo npm workspaces: apps/web, apps/api, apps/worker; packages/database (Prisma schema/migrations/client), packages/core (services), packages/shared (validation/constants); tests/integration, tests/concurrency, tests/load; docs. Controllers thin; services own transactions; repositories accept transaction client. API and worker reuse services. Modules: auth/users, festivals/events, proposals, venues/layouts, reservations, registration/seats, waitlist, notifications/outbox, audit.
 
-Frontend: React Router, Tailwind, shadcn/ui, TanStack Query, Zustand only for local selection, React Hook Form/Zod; introduce as needed. Participant pages browse, event, room/seat selection, checkout, registrations, waitlists, notifications. Organizer dashboard, proposals, venue selection, settings, participants, analytics. Admin festival/venue/layout/user management and proposal review.
+Frontend: React Router with the existing CSS design system and shared Zod validation; add UI libraries only when justified. Participant pages browse, event, room/seat selection, checkout, registrations, waitlists, notifications. Organizer dashboard, proposals, venue selection, settings, participants, analytics. Admin festival/edition management and proposal review (Milestone 3); venue/layout/user management remains later scope.
 
 State machines: proposal PENDING -> APPROVED/REJECTED/CHANGES_REQUESTED; event DRAFT -> APPROVED -> PUBLISHED -> CANCELLED (cancel also earlier); schedule UPCOMING/ONGOING/COMPLETED derived from time. Registration HELD -> CONFIRMED/EXPIRED/CANCELLED; CONFIRMED -> CANCELLED. Waitlist WAITING -> PROMOTED/CANCELLED; PROMOTED -> CONFIRMED/EXPIRED/CANCELLED. Terminal states not reused.
 

@@ -1,10 +1,8 @@
 # PostgreSQL schema blueprint
-UUID PKs unless noted; timestamps TIMESTAMPTZ UTC; snake_case DB, camelCase JS. FKs indexed where queried; restrictive deletion for transactional history. Prisma migrations plus custom SQL. This is a blueprint, not a tested migration.
+UUID PKs unless noted; timestamps TIMESTAMPTZ UTC; snake_case DB, camelCase JS. FKs indexed where queried; restrictive deletion for transactional history. Prisma migrations plus custom SQL. Milestone 3 models above are implemented and migrated. Tables below are the later-milestone blueprint unless already listed above.
 
-## Tables (25)
-- users: id, name, normalized unique email, password_hash, role STUDENT/ADMIN, student_type INTERNAL/EXTERNAL (nullable admin), college_name, student_id nullable, email_verified_at, is_active, created_at, updated_at.
-- email_verification_tokens, password_reset_tokens: id, user_id FK, unique token_hash, expires_at, used_at, created_at.
-- refresh_tokens: id, user_id FK, token_hash unique, family_id, expires_at, revoked_at, replaced_by nullable, created_at.
+## Later-milestone table blueprint
+- users: id, name, normalized unique email, password_hash (Argon2id), role STUDENT/ADMIN, required student_type INTERNAL/EXTERNAL, college_name, is_active, created_at, updated_at. No email ownership verification or auth-token tables; authentication uses one expiring JWT cookie.
 - festivals: id, name, slug unique, description, created_at.
 - festival_editions: id, festival_id FK, year, theme, start_at, end_at, status; unique festival/year.
 - events: id, festival_edition_id FK, created_by FK, name, description, category, start_at, end_at, registration_open_at, registration_close_at, registration_type INDIVIDUAL/TEAM/BOTH, booking_mode CAPACITY/EXACT_SEAT, min_team_size, max_team_size, eligibility INTERNAL_ONLY/EXTERNAL_ONLY/ALL, lifecycle_status, active_approved_proposal_id nullable FK, next_waitlist_sequence bigint, availability_version bigint, status_override nullable, created_at, updated_at.
@@ -26,6 +24,12 @@ UUID PKs unless noted; timestamps TIMESTAMPTZ UTC; snake_case DB, camelCase JS. 
 - outbox_events: id, event_type, aggregate_id, payload JSONB, status, attempts, next_attempt_at, lease_until, lease_token, last_error, created_at, published_at.
 - idempotency_keys: id, user_id FK, operation, key, request_hash, response JSONB, response_status, expires_at; unique user/operation/key.
 - audit_logs: id, actor_id nullable FK, action, entity_type, entity_id, metadata JSONB, created_at.
+
+## Milestone 3 implemented tables
+
+`festivals` has unique slug; `festival_editions` belongs to a festival and has unique festival/year plus date range; `events` belongs to an edition and creator and tracks DRAFT/APPROVED/PUBLISHED/CANCELLED with a nullable active-approved proposal reference. `event_proposals` stores immutable versioned JSONB configuration snapshots, workflow status, and reviewer history. `proposal_venue_requirements` normalizes requested venue types and maximum quantities. `event_organizers` uses the event/user pair as its key. `venue_types` contains only the small request taxonomy; it is not physical venue inventory. The active proposal reference changes on initial approval only; later approved revisions stay separate pending a safe activation workflow.
+
+The event schedule, registration window, team limits, eligibility and booking mode are validated by Zod in the shared event service. Max team size is five. Physical venues, layouts, reservations, participant registrations and waitlists remain future milestone tables.
 
 ## Constraints
 ```sql

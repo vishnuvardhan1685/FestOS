@@ -1,13 +1,13 @@
 import express from 'express';
 import helmet from 'helmet';
 import { parseCookie } from 'cookie';
-import { AuthError, createAuthService, createDevelopmentMailer } from '@festos/core';
+import { AuthError, createAuthService, createEventService } from '@festos/core';
 import { checkDatabase, getPrismaClient } from '@festos/database';
 import { getEnvironment } from '@festos/shared';
 import { createCsrfMiddleware } from './middleware/csrf.js';
 import { createAuthRouter } from './routes/auth.js';
-import { createDevelopmentMailboxRouter } from './routes/development-mailbox.js';
 import { createUsersRouter } from './routes/users.js';
+import { createEventsRouter } from './routes/events.js';
 
 function addCors(request, response, next, environment) {
   const origin = request.get('origin');
@@ -26,10 +26,10 @@ function addCors(request, response, next, environment) {
   return next();
 }
 
-export function createApp({ databaseCheck = checkDatabase, authService, mailer, environment = getEnvironment() } = {}) {
+export function createApp({ databaseCheck = checkDatabase, authService, eventService, environment = getEnvironment() } = {}) {
   const app = express();
-  const emailAdapter = mailer ?? createDevelopmentMailer({ nodeEnv: environment.NODE_ENV, appOrigin: environment.WEB_ORIGIN });
-  const service = authService ?? createAuthService({ db: () => getPrismaClient(), mailer: emailAdapter, environment });
+  const service = authService ?? createAuthService({ db: () => getPrismaClient(), environment });
+  const festivals = eventService ?? createEventService({ db: () => getPrismaClient() });
 
   app.disable('x-powered-by');
   app.use(helmet({ strictTransportSecurity: environment.NODE_ENV === 'production' ? undefined : false }));
@@ -57,7 +57,7 @@ export function createApp({ databaseCheck = checkDatabase, authService, mailer, 
 
   app.use('/api/v1/auth', createAuthRouter({ authService: service, environment }));
   app.use('/api/v1/users', createUsersRouter({ authService: service }));
-  app.use('/api/v1/dev/mailbox', createDevelopmentMailboxRouter({ mailer: emailAdapter, nodeEnv: environment.NODE_ENV }));
+  app.use('/api/v1', createEventsRouter({ authService: service, eventService: festivals }));
 
   app.use((_request, response) => response.status(404).json({ error: { code: 'NOT_FOUND', message: 'Route not found' } }));
   app.use((error, _request, response, _next) => {

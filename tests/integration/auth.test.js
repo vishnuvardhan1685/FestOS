@@ -1,253 +1,113 @@
+import argon2 from 'argon2';
 import { randomUUID } from 'node:crypto';
 import request from 'supertest';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
-import { createAuthService, hashOpaqueToken, verifyAccessToken } from '@festos/core';
+import { createAuthService } from '@festos/core';
 import { getPrismaClient } from '@festos/database';
 import { getEnvironment } from '@festos/shared';
 import { createApp } from '../../apps/api/src/app.js';
 
 const enabled = Boolean(process.env.TEST_DATABASE_URL);
 const secret = process.env.JWT_ACCESS_SECRET;
-const WEB_ORIGIN = process.env.WEB_ORIGIN ?? 'http://localhost:5173';
-const prisma = getPrismaClient();
+const origin = process.env.WEB_ORIGIN ?? 'http://localhost:5173';
+const prisma = enabled ? getPrismaClient() : null;
 const createdEmails = new Set();
-
-function makeContext({ clock } = {}) {
-  const mailbox = [];
-  const mailer = {
-    isAvailable: true,
-    isDevelopmentMailbox: true,
-    async send(message) { mailbox.push({ ...message, link: new URL(message.link, WEB_ORIGIN).toString() }); },
-    takeMessages(email) {
-      const matching = mailbox.filter((message) => message.to === email.toLowerCase());
-      for (let index = mailbox.length - 1; index >= 0; index -= 1) {
-        if (mailbox[index].to === email.toLowerCase()) mailbox.splice(index, 1);
-      }
-      return matching;
-    },
-    messages: mailbox,
-  };
-  const environment = { ...getEnvironment(), JWT_ACCESS_SECRET: secret, NODE_ENV: 'test', WEB_ORIGIN };
-  const authService = createAuthService({ db: prisma, mailer, environment, ...(clock ? { clock } : {}) });
-  const app = createApp({ authService, mailer, environment, databaseCheck: async () => undefined });
-  return { app, authService, mailer, agent: request.agent(app) };
+const festivalIds = new Set();
+function context() {
+  const environment = { ...getEnvironment(), JWT_ACCESS_SECRET: secret, NODE_ENV: 'test', WEB_ORIGIN: origin };
+  const authService = createAuthService({ db: prisma, environment });
+  const app = createApp({ authService, environment, databaseCheck: async () => undefined });
+  return { app, agent: request.agent(app) };
 }
-
-async function getCsrf(agent) {
-  const response = await agent.get('/api/v1/auth/csrf');
-  expect(response.status).toBe(200);
-  return response.body.data.csrfToken;
+async function csrf(agent) { const r = await agent.get('/api/v1/auth/csrf'); expect(r.status).toBe(200); return r.body.data.csrfToken; }
+function post(agent, token, path, body = {}) { return agent.post(`/api/v1${path}`).set('Origin', origin).set('X-CSRF-Token', token).send(body); }
+async function register(ctx, email = `user-${randomUUID()}@iiits.in`) {
+  const token = await csrf(ctx.agent); const password = 'correct-horse-campus-2026'; createdEmails.add(email.toLowerCase());
+  const response = await post(ctx.agent, token, '/auth/register', { name: 'Test Student', email, password, collegeName: 'IIIT Sri City' });
+  return { token, email: email.toLowerCase(), password, response };
 }
-
-function postWithCsrf(agent, csrf, path, body = {}) {
-  return agent.post(`/api/v1${path}`)
-    .set('Origin', WEB_ORIGIN)
-    .set('X-CSRF-Token', csrf)
-    .send(body);
+async function adminUser(email = `admin-${randomUUID()}@iiits.in`) {
+  const passwordHash = await argon2.hash('admin-password-campus-2026', { type: argon2.argon2id, memoryCost: 19_456, timeCost: 2, parallelism: 1 });
+  createdEmails.add(email);
+  return prisma.user.create({ data: { email, name: 'Test Admin', passwordHash, collegeName: 'IIIT Sri City', role: 'ADMIN', studentType: 'INTERNAL' } });
 }
-
-function tokenFrom(message) {
-  return new URL(message.link).searchParams.get('token');
+async function festival(ctx) {
+  const admin = await adminUser(); const adminAgent = request.agent(ctx.app); const token = await csrf(adminAgent); const login = await post(adminAgent, token, '/auth/login', { email: admin.email, password: 'admin-password-campus-2026' }); expect(login.status).toBe(200);
+  const created = await post(adminAgent, token, '/festivals', { name: 'Test Festival', slug: `test-${randomUUID()}` }); expect(created.status).toBe(200); festivalIds.add(created.body.data.id);
+  const edition = await post(adminAgent, token, '/editions', { festivalId: created.body.data.id, name: 'Test Edition', year: 2030, startAt: '2030-06-01T00:00:00.000Z', endAt: '2030-06-10T23:59:00.000Z' }); expect(edition.status).toBe(200);
+  return { admin, token, adminAgent, editionId: edition.body.data.id };
 }
+const proposalBody = (venueTypeId) => ({ name: 'Campus Workshop', description: 'A hands-on workshop for students.', category: 'Workshop', startAt: '2030-06-03T09:00:00.000Z', endAt: '2030-06-03T11:00:00.000Z', registrationOpenAt: '2030-05-01T09:00:00.000Z', registrationCloseAt: '2030-06-02T09:00:00.000Z', registrationType: 'TEAM', bookingMode: 'CAPACITY', minTeamSize: 1, maxTeamSize: 5, eligibility: 'ALL', venueRequirements: [{ venueTypeId, maxQuantity: 1 }] });
 
-function cookieValue(response, name) {
-  const cookie = response.headers['set-cookie']?.find((value) => value.startsWith(`${name}=`));
-  return cookie?.split(';', 1)[0].slice(name.length + 1);
-}
-
-async function register(context, { email = `student-${randomUUID()}@iiits.in`, password = 'correct-horse-campus-2026', collegeName = 'IIIT Sri City' } = {}) {
-  createdEmails.add(email.toLowerCase());
-  const csrf = await getCsrf(context.agent);
-  const response = await postWithCsrf(context.agent, csrf, '/auth/register', {
-    name: 'FestOS Student', email, password, collegeName,
+describe.skipIf(!enabled)('FestOS auth and event integration against isolated PostgreSQL', () => {
+  it('registers immediately with normalized email, Argon2id and immutable student classification', async () => {
+    const ctx = context(); const created = await register(ctx, `Internal-${randomUUID()}@IIITS.IN`);
+    expect(created.response.status).toBe(201); expect(created.response.body.data.user.studentType).toBe('INTERNAL'); expect(created.response.body.data.user.role).toBe('STUDENT');
+    const stored = await prisma.user.findUnique({ where: { email: created.email } }); expect(stored.passwordHash.startsWith('$argon2id$')).toBe(true);
+    const duplicate = await post(ctx.agent, created.token, '/auth/register', { name: 'Duplicate Person', email: created.email, password: created.password, collegeName: 'Different College' }); expect(duplicate.status).toBe(409);
+    const tamper = await ctx.agent.patch('/api/v1/users/me').set('Origin', origin).set('X-CSRF-Token', created.token).send({ email: 'new@example.com', studentType: 'EXTERNAL' }); expect(tamper.status).toBe(422);
   });
-  return { response, csrf, email, password };
-}
-
-async function registerAndVerify(context, options) {
-  const created = await register(context, options);
-  expect(created.response.status).toBe(201);
-  const message = context.mailer.messages.find((entry) => entry.to === created.email.toLowerCase());
-  const verifyResponse = await postWithCsrf(context.agent, created.csrf, '/auth/verify-email', { token: tokenFrom(message) });
-  expect(verifyResponse.status).toBe(200);
-  return { ...created, user: verifyResponse.body.data.user };
-}
-
-describe.skipIf(!enabled)('authentication API with isolated PostgreSQL', () => {
-  it('registers students, hashes passwords, rejects duplicate emails, and classifies only after verification', async () => {
-    const context = makeContext();
-    const email = `Internal-${randomUUID()}@IIITS.IN`;
-    const created = await register(context, { email });
-    expect(created.response.status).toBe(201);
-    expect(created.response.body.data.user.role).toBe('STUDENT');
-    expect(created.response.body.data.user.studentType).toBeNull();
-    const stored = await prisma.user.findUnique({ where: { email: email.toLowerCase() } });
-    expect(stored.passwordHash).not.toBe(created.password);
-    expect(stored.passwordHash.startsWith('$argon2id$')).toBe(true);
-    const initialMail = context.mailer.messages.find((entry) => entry.to === email.toLowerCase());
-    const rawVerificationToken = tokenFrom(initialMail);
-    const storedVerificationToken = await prisma.emailVerificationToken.findUnique({ where: { tokenHash: hashOpaqueToken(rawVerificationToken) } });
-    expect(storedVerificationToken).not.toBeNull();
-    expect(storedVerificationToken.tokenHash).not.toBe(rawVerificationToken);
-
-    const duplicate = await postWithCsrf(context.agent, created.csrf, '/auth/register', {
-      name: 'Second Student', email, password: created.password, collegeName: 'Other College',
-    });
-    expect(duplicate.status).toBe(409);
-
-    const message = context.mailer.messages.find((entry) => entry.to === email.toLowerCase());
-    const verified = await postWithCsrf(context.agent, created.csrf, '/auth/verify-email', { token: tokenFrom(message) });
-    expect(verified.status).toBe(200);
-    expect(verified.body.data.user.studentType).toBe('INTERNAL');
-    expect(verified.body.data.user.role).toBe('STUDENT');
-    const reused = await postWithCsrf(context.agent, created.csrf, '/auth/verify-email', { token: tokenFrom(message) });
-    expect(reused.status).toBe(400);
+  it('classifies exact internal and arbitrary external domains and permits immediate login', async () => {
+    const ctx = context(); const a = await register(ctx, `x-${randomUUID()}@iiits.in.example.com`); expect(a.response.body.data.user.studentType).toBe('EXTERNAL');
+    const login = await post(ctx.agent, a.token, '/auth/login', { email: a.email, password: a.password }); expect(login.status).toBe(200);
+    const b = await register(ctx, `x-${randomUUID()}@fakeiiits.in`); expect(b.response.body.data.user.studentType).toBe('EXTERNAL');
   });
-
-  it('classifies verified non-IIITS addresses as external', async () => {
-    const context = makeContext();
-    const created = await registerAndVerify(context, { email: `student-${randomUUID()}@sub.iiits.in` });
-    expect(created.user.studentType).toBe('EXTERNAL');
+  it('rejects incorrect credentials, enforces CSRF and clears logout cookie', async () => {
+    const ctx = context(); const a = await register(ctx);
+    expect((await post(ctx.agent, a.token, '/auth/login', { email: a.email, password: 'wrong-password' })).status).toBe(401);
+    expect((await ctx.agent.post('/api/v1/auth/logout').set('Origin', origin).send({})).status).toBe(403);
+    const logout = await post(ctx.agent, a.token, '/auth/logout'); expect(logout.status).toBe(204);
+    expect((await ctx.agent.get('/api/v1/users/me')).status).toBe(401);
   });
-
-  it('rejects invalid, expired, and reused email verification tokens', async () => {
-    let currentTime = new Date('2026-12-06T06:00:00.000Z');
-    const context = makeContext({ clock: () => currentTime });
-    const created = await register(context);
-    const invalid = await postWithCsrf(context.agent, created.csrf, '/auth/verify-email', { token: 'x'.repeat(40) });
-    expect(invalid.status).toBe(400);
-
-    const message = context.mailer.messages.find((entry) => entry.to === created.email.toLowerCase());
-    const token = tokenFrom(message);
-    currentTime = new Date(currentTime.getTime() + 25 * 60 * 60 * 1000);
-    const expired = await postWithCsrf(context.agent, created.csrf, '/auth/verify-email', { token });
-    expect(expired.status).toBe(410);
-    expect(expired.body.error.code).toBe('VERIFICATION_TOKEN_EXPIRED');
+  it('blocks external student proposals and unprivileged festival writes', async () => {
+    const ctx = context(); const external = await register(ctx, `x-${randomUUID()}@example.net`); const f = await festival(ctx); const venue = await prisma.venueType.findFirst();
+    const attempt = await post(ctx.agent, external.token, `/events?editionId=${f.editionId}`, proposalBody(venue.id)); expect(attempt.status).toBe(403);
+    const student = await register(ctx); const denied = await post(ctx.agent, student.token, '/festivals', { name: 'Nope', slug: `nope-${randomUUID()}` }); expect(denied.status).toBe(403);
   });
-
-  it('resends verification with a new token and invalidates the previous link', async () => {
-    const context = makeContext();
-    const created = await register(context);
-    const firstMail = context.mailer.messages[0];
-    const resent = await postWithCsrf(context.agent, created.csrf, '/auth/resend-verification', { email: created.email });
-    expect(resent.status).toBe(200);
-    const secondMail = context.mailer.messages[1];
-    expect(tokenFrom(secondMail)).not.toBe(tokenFrom(firstMail));
-    const stale = await postWithCsrf(context.agent, created.csrf, '/auth/verify-email', { token: tokenFrom(firstMail) });
-    expect(stale.status).toBe(400);
-    const current = await postWithCsrf(context.agent, created.csrf, '/auth/verify-email', { token: tokenFrom(secondMail) });
-    expect(current.status).toBe(200);
+  it('submits proposals, assigns internal organizers and keeps publication blocked', async () => {
+    const ctx = context(); const { response: studentResponse, email } = await register(ctx); const f = await festival(ctx); const venue = await prisma.venueType.findFirst();
+    const coworker = await register(ctx); const external = await register(ctx, `x-${randomUUID()}@example.net`);
+    const studentCsrf = await csrf(ctx.agent);
+    await post(ctx.agent, studentCsrf, '/auth/login', { email, password: 'correct-horse-campus-2026' });
+    const submitted = await post(ctx.agent, studentCsrf, `/events?editionId=${f.editionId}`, proposalBody(venue.id)); expect(submitted.status).toBe(200);
+    const eventId = submitted.body.data.id; const assigned = await post(ctx.agent, studentCsrf, `/events/${eventId}/organizers`, { email: coworker.email }); expect(assigned.status).toBe(200);
+    expect((await post(ctx.agent, studentCsrf, `/events/${eventId}/organizers`, { email: coworker.email })).status).toBe(409);
+    expect((await post(ctx.agent, studentCsrf, `/events/${eventId}/organizers`, { email: external.email })).status).toBe(422);
+    const p = submitted.body.data.proposals[0]; const approval = await post(f.adminAgent, f.token, `/proposals/${p.id}/review`, { action: 'APPROVED' }); expect(approval.status).toBe(200);
+    const current = await ctx.agent.get('/api/v1/events/mine'); expect(current.body.data[0].status).toBe('APPROVED'); expect(current.body.data[0].activeApprovedProposalId).toBe(p.id);
+    const publish = await post(f.adminAgent, f.token, `/events/${eventId}/publish`); expect(publish.status).toBe(409); expect(publish.body.error.code).toBe('VENUE_CONFIRMATION_REQUIRED');
+    expect(studentResponse.body.data.user.role).toBe('STUDENT'); expect(email.endsWith('@iiits.in')).toBe(true);
   });
-
-  it('requires verification for login, rejects incorrect credentials, and verifies JWTs', async () => {
-    const context = makeContext();
-    const created = await register(context);
-    const wrong = await postWithCsrf(context.agent, created.csrf, '/auth/login', { email: created.email, password: 'incorrect-password-2026' });
-    expect(wrong.status).toBe(401);
-    const unverified = await postWithCsrf(context.agent, created.csrf, '/auth/login', { email: created.email, password: created.password });
-    expect(unverified.status).toBe(403);
-
-    const message = context.mailer.messages.find((entry) => entry.to === created.email.toLowerCase());
-    await postWithCsrf(context.agent, created.csrf, '/auth/verify-email', { token: tokenFrom(message) });
-    const loggedIn = await postWithCsrf(context.agent, created.csrf, '/auth/login', { email: created.email, password: created.password });
-    expect(loggedIn.status).toBe(200);
-    expect(loggedIn.body.data.user.role).toBe('STUDENT');
-    const accessToken = cookieValue(loggedIn, 'access_token');
-    await expect(verifyAccessToken(accessToken, { secret })).resolves.toHaveProperty('userId', loggedIn.body.data.user.id);
-    expect(loggedIn.headers['set-cookie'].some((cookie) => cookie.startsWith('refresh_token=') && /HttpOnly/i.test(cookie))).toBe(true);
+  it('preserves active configuration when a later approved revision is reviewed', async () => {
+    const ctx = context(); const student = await register(ctx); const f = await festival(ctx); const venue = await prisma.venueType.findFirst();
+    const submitted = await post(ctx.agent, student.token, `/events?editionId=${f.editionId}`, proposalBody(venue.id)); const eventId = submitted.body.data.id; const p1 = submitted.body.data.proposals[0];
+    await post(f.adminAgent, f.token, `/proposals/${p1.id}/review`, { action: 'APPROVED' });
+    const revised = { ...proposalBody(venue.id), name: 'Revised Workshop' }; const r2 = await post(ctx.agent, student.token, `/events/${eventId}/proposals`, revised); expect(r2.status).toBe(200);
+    const p2 = r2.body.data; const approved = await post(f.adminAgent, f.token, `/proposals/${p2.id}/review`, { action: 'APPROVED' }); expect(approved.status).toBe(200);
+    const event = await prisma.event.findUnique({ where: { id: eventId } }); expect(event.activeApprovedProposalId).toBe(p1.id);
   });
-
-  it('requires a valid CSRF token and updates the authenticated profile', async () => {
-    const context = makeContext();
-    const created = await registerAndVerify(context);
-    const denied = await context.agent.patch('/api/v1/users/me').set('Origin', WEB_ORIGIN).send({ name: 'Updated Student' });
-    expect(denied.status).toBe(403);
-    const wrongOrigin = await context.agent.patch('/api/v1/users/me').set('Origin', 'https://attacker.example').set('X-CSRF-Token', created.csrf).send({ name: 'Updated Student' });
-    expect(wrongOrigin.status).toBe(403);
-
-    const login = await postWithCsrf(context.agent, created.csrf, '/auth/login', { email: created.email, password: created.password });
-    expect(login.status).toBe(200);
-    const patch = await context.agent.patch('/api/v1/users/me').set('Origin', WEB_ORIGIN).set('X-CSRF-Token', created.csrf).send({ name: 'New Campus Name' });
-    expect(patch.status).toBe(200);
-    expect(patch.body.data.user.name).toBe('New Campus Name');
-    const forbiddenField = await context.agent.patch('/api/v1/users/me').set('Origin', WEB_ORIGIN).set('X-CSRF-Token', created.csrf).send({ role: 'ADMIN' });
-    expect(forbiddenField.status).toBe(422);
-  });
-
-  it('rotates refresh tokens, detects replay, and revokes the session family', async () => {
-    const context = makeContext();
-    const created = await registerAndVerify(context);
-    const login = await postWithCsrf(context.agent, created.csrf, '/auth/login', { email: created.email, password: created.password });
-    const oldRefresh = cookieValue(login, 'refresh_token');
-    const storedOld = await prisma.refreshToken.findUnique({ where: { tokenHash: (await import('@festos/core')).hashOpaqueToken(oldRefresh) } });
-    expect(storedOld).not.toBeNull();
-    expect(storedOld.tokenHash).not.toBe(oldRefresh);
-
-    const rotated = await postWithCsrf(context.agent, created.csrf, '/auth/refresh');
-    expect(rotated.status).toBe(200);
-    const nextRefresh = cookieValue(rotated, 'refresh_token');
-    expect(nextRefresh).toBeTruthy();
-    expect(nextRefresh).not.toBe(oldRefresh);
-
-    const replay = await request(context.app).post('/api/v1/auth/refresh')
-      .set('Origin', WEB_ORIGIN)
-      .set('X-CSRF-Token', created.csrf)
-      .set('Cookie', `refresh_token=${oldRefresh}; csrf_token=${created.csrf}`)
-      .send({});
-    expect(replay.status).toBe(401);
-    const current = await context.agent.get('/api/v1/users/me');
-    expect(current.status).toBe(401);
-  });
-
-  it('logs out and rejects the revoked session', async () => {
-    const context = makeContext();
-    const created = await registerAndVerify(context);
-    await postWithCsrf(context.agent, created.csrf, '/auth/login', { email: created.email, password: created.password });
-    const logout = await postWithCsrf(context.agent, created.csrf, '/auth/logout');
-    expect(logout.status).toBe(204);
-    expect((await context.agent.get('/api/v1/users/me')).status).toBe(401);
-  });
-
-  it('keeps password-reset responses generic and revokes existing sessions', async () => {
-    const context = makeContext();
-    const created = await registerAndVerify(context);
-    await postWithCsrf(context.agent, created.csrf, '/auth/login', { email: created.email, password: created.password });
-    const known = await postWithCsrf(context.agent, created.csrf, '/auth/forgot-password', { email: created.email });
-    const unknown = await postWithCsrf(context.agent, created.csrf, '/auth/forgot-password', { email: `missing-${randomUUID()}@example.net` });
-    expect(known.body).toEqual(unknown.body);
-
-    const resetMail = context.mailer.messages.find((entry) => entry.subject.includes('Reset your'));
-    const reset = await postWithCsrf(context.agent, created.csrf, '/auth/reset-password', {
-      token: tokenFrom(resetMail), password: 'brand-new-password-2026',
-    });
-    expect(reset.status).toBe(200);
-    const reusedToken = await postWithCsrf(context.agent, created.csrf, '/auth/reset-password', {
-      token: tokenFrom(resetMail), password: 'another-new-password-2026',
-    });
-    expect(reusedToken.status).toBe(400);
-    expect((await context.agent.get('/api/v1/users/me')).status).toBe(401);
-    const oldPassword = await postWithCsrf(context.agent, created.csrf, '/auth/login', { email: created.email, password: created.password });
-    expect(oldPassword.status).toBe(401);
-    const newPassword = await postWithCsrf(context.agent, created.csrf, '/auth/login', { email: created.email, password: 'brand-new-password-2026' });
-    expect(newPassword.status).toBe(200);
+  it('supports request changes and versioned resubmission, and validates team and date limits', async () => {
+    const ctx = context(); const student = await register(ctx); const f = await festival(ctx); const venue = await prisma.venueType.findFirst();
+    const invalid = { ...proposalBody(venue.id), maxTeamSize: 6 };
+    expect((await post(ctx.agent, student.token, `/events?editionId=${f.editionId}`, invalid)).status).toBe(422);
+    const initial = await post(ctx.agent, student.token, `/events?editionId=${f.editionId}`, proposalBody(venue.id)); expect(initial.status).toBe(200);
+    const p1 = initial.body.data.proposals[0];
+    const changes = await post(f.adminAgent, f.token, `/proposals/${p1.id}/review`, { action: 'CHANGES_REQUESTED', comment: 'Adjust the session title.' }); expect(changes.status).toBe(200);
+    const p2 = await post(ctx.agent, student.token, `/events/${initial.body.data.id}/proposals`, { ...proposalBody(venue.id), name: 'Updated Workshop' }); expect(p2.status).toBe(200); expect(p2.body.data.version).toBe(2);
+    const editionUpdate = await f.adminAgent.patch(`/api/v1/editions/${f.editionId}`).set('Origin', origin).set('X-CSRF-Token', f.token).send({ festivalId: (await prisma.festival.findFirst({ where: { id: { in: [...festivalIds] } } })).id, name: 'Too Short', year: 2030, startAt: '2030-06-05T00:00:00.000Z', endAt: '2030-06-06T00:00:00.000Z' });
+    expect(editionUpdate.status).toBe(409);
   });
 });
 
 beforeAll(async () => {
   if (!enabled) return;
-  if (!process.env.DATABASE_URL || !process.env.DATABASE_URL.includes('festos_auth_test')) {
-    throw new Error('Authentication integration tests must use the dedicated festos_auth_test database.');
-  }
+  const url = new URL(process.env.DATABASE_URL ?? '');
+  if (url.pathname !== '/festos_auth_test') throw new Error('Integration tests must use the isolated festos_auth_test database.');
   await prisma.$connect();
 });
-
 afterEach(async () => {
-  if (enabled && createdEmails.size) {
-    await prisma.user.deleteMany({ where: { email: { in: [...createdEmails] } } });
-    createdEmails.clear();
-  }
+  if (!enabled) return;
+  if (festivalIds.size) { const editions = await prisma.festivalEdition.findMany({ where: { festivalId: { in: [...festivalIds] } }, select: { id: true } }); await prisma.event.deleteMany({ where: { editionId: { in: editions.map((row) => row.id) } } }); await prisma.festival.deleteMany({ where: { id: { in: [...festivalIds] } } }); festivalIds.clear(); }
+  if (createdEmails.size) { await prisma.user.deleteMany({ where: { email: { in: [...createdEmails] } } }); createdEmails.clear(); }
 });
-
-afterAll(async () => {
-  if (enabled) await prisma.$disconnect();
-});
+afterAll(async () => { if (enabled) await prisma.$disconnect(); });
