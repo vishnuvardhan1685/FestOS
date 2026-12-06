@@ -20,6 +20,13 @@ export function requireInternalStudent(request, _response, next) {
   return next();
 }
 
+export function requireStudent(request, _response, next) {
+  if (!request.user?.isActive || request.user.role !== 'STUDENT') {
+    return next(new AuthError(403, 'STUDENT_REQUIRED', 'An active student account is required'));
+  }
+  return next();
+}
+
 export function requireRole(...roles) {
   return (request, _response, next) => {
     if (!request.user || !roles.includes(request.user.role)) {

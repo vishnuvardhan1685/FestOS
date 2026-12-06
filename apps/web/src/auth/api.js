@@ -17,8 +17,8 @@ async function getCsrfToken() {
 
 export function clearCsrfToken() { csrfToken = undefined; }
 
-async function send(path, { method = 'GET', body } = {}) {
-  const headers = { Accept: 'application/json' };
+async function send(path, { method = 'GET', body, headers: extraHeaders = {} } = {}) {
+  const headers = { Accept: 'application/json', ...extraHeaders };
   const normalizedMethod = method.toUpperCase();
   if (body !== undefined) headers['Content-Type'] = 'application/json';
   if (!['GET', 'HEAD', 'OPTIONS'].includes(normalizedMethod)) headers['X-CSRF-Token'] = await getCsrfToken();

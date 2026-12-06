@@ -75,7 +75,7 @@ describe.skipIf(!enabled)('venue reservation engine against isolated PostgreSQL'
     const f = await fixtures();
     const layout = await service.createLayout({ venueTypeId: f.type.id, name: 'Four-seat test grid', capacity: 4, rows: 2, columns: 2 });
     madeLayouts.push(layout.id);
-    const exactVenue = await service.createVenue({ venueTypeId: f.type.id, layoutId: layout.id, name: 'Four seat room', building: 'Seat Test', capacity: 4, isActive: true });
+    const exactVenue = await service.createVenue({ venueTypeId: f.type.id, layoutId: layout.id, name: `Four seat room ${randomUUID()}`, building: 'Seat Test', capacity: 4, isActive: true });
     madeVenues.push(exactVenue.id);
     const eventId = await f.makeEvent(1);
     const proposal = await prisma.event.findUnique({ where: { id: eventId }, select: { activeApprovedProposalId: true } });
@@ -145,6 +145,12 @@ describe.skipIf(!enabled)('venue reservation engine against isolated PostgreSQL'
 
   afterAll(async () => {
     if (!enabled) return;
+    if (madeEvents.length) {
+      await prisma.registrationMember.deleteMany({ where: { eventId: { in: madeEvents } } });
+      await prisma.registration.deleteMany({ where: { eventId: { in: madeEvents } } });
+      await prisma.eventSeat.deleteMany({ where: { eventId: { in: madeEvents } } });
+      await prisma.eventRoom.deleteMany({ where: { eventId: { in: madeEvents } } });
+    }
     if (madeVenues.length) await prisma.venueReservation.deleteMany({ where: { venueId: { in: madeVenues } } });
     if (madeEvents.length) await prisma.event.deleteMany({ where: { id: { in: madeEvents } } });
     if (madeVenues.length) await prisma.venue.deleteMany({ where: { id: { in: madeVenues } } });

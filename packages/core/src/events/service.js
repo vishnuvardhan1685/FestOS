@@ -1,5 +1,6 @@
 import { eventSchemas } from '@festos/shared';
 import { AuthError } from '../auth/errors.js';
+import { prepareEventInventory } from '../registrations/inventory.js';
 
 const fail = (status, code, message) => new AuthError(status, code, message);
 const includeProposal = { venueRequirements: { include: { venueType: true } }, submitter: { select: { id: true, name: true, email: true } }, reviewer: { select: { id: true, name: true, email: true } } };
@@ -62,6 +63,7 @@ export function createEventService({ db }) {
     async submitRevision(user, eventId, input) {
       return client().$transaction(async (tx) => {
         await tx.$queryRaw`SELECT id FROM events WHERE id = ${eventId}::uuid FOR UPDATE`;
+        await prepareEventInventory(tx, eventId);
         const event = await tx.event.findUnique({ where: { id: eventId } });
         if (!event) throw fail(404, 'EVENT_NOT_FOUND', 'Event not found');
         if (!await tx.eventOrganizer.findUnique({ where: { eventId_userId: { eventId, userId: user.id } } })) throw fail(403, 'EVENT_ACCESS_DENIED', 'You are not an organizer of this event');
@@ -79,11 +81,13 @@ export function createEventService({ db }) {
     async assignOrganizer(user, eventId, email) {
       try { return await client().$transaction(async (tx) => {
         await tx.$queryRaw`SELECT id FROM events WHERE id = ${eventId}::uuid FOR UPDATE`;
+        await prepareEventInventory(tx, eventId);
         const event = await tx.event.findUnique({ where: { id: eventId } });
         if (!event || event.createdById !== user.id) throw fail(403, 'CREATOR_REQUIRED', 'Only the event creator can assign organizers');
         const normalized = email.trim().toLowerCase();
         const candidate = await tx.user.findUnique({ where: { email: normalized } });
         if (!candidate || !candidate.isActive || candidate.role !== 'STUDENT' || candidate.studentType !== 'INTERNAL') throw fail(422, 'INTERNAL_ORGANIZER_REQUIRED', 'Organizer email must belong to an active internal student');
+        if (await tx.registrationMember.findFirst({ where: { eventId, userId: candidate.id, isActive: true }, select: { id: true } })) throw fail(409, 'PARTICIPANT_CANNOT_BE_ORGANIZER', 'A participant with an active event registration cannot be assigned as an organizer');
         return tx.eventOrganizer.create({ data: { eventId, userId: candidate.id }, include: { user: { select: { id: true, name: true, email: true } } } });
       }); }
       catch (error) { if (error?.code === 'P2002') throw fail(409, 'ORGANIZER_ALREADY_ASSIGNED', 'This student is already an organizer'); throw error; }

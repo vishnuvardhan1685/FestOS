@@ -1,6 +1,6 @@
 # FestOS
 
-FestOS is a campus event scheduling platform for IIIT Sri City. It includes project foundation, simplified access/refresh authentication, festival/event proposals and the Milestone 4 venue reservation engine. Participant registration, seat holds and waitlists remain future milestones.
+FestOS is a campus event scheduling platform for IIIT Sri City. It includes project foundation, simplified access/refresh authentication, event proposals, physical venue reservations and the Milestone 5 participant registration engine. Waitlists and asynchronous workers remain future milestones.
 
 ## Local development on macOS
 
@@ -40,6 +40,8 @@ npm run dev:web
 ```
 
 Visit `http://localhost:5173`. Vite proxies `/api/v1` to Express at `http://127.0.0.1:4000`. Health checks are `GET /api/v1/health/live` and `GET /api/v1/health/ready`.
+
+The API checks for expired participant holds every `REGISTRATION_CLEANUP_INTERVAL_MS` (default 45 seconds); database time and on-demand cleanup remain authoritative. Set a value from 10,000 to 120,000 milliseconds to tune local cleanup frequency.
 
 ## Accounts and permissions
 
@@ -93,6 +95,16 @@ The script refuses non-development environments, non-local hosts and database na
 4. From the organizer dashboard, choose one or more available physical rooms and confirm the allocation. Conflicts are returned as `409 VENUE_CONFLICT`; refresh availability and select again.
 5. Publish the allocated event. To reschedule, submit a revision, get it approved, then explicitly apply it. Canceling the event releases its rooms while keeping reservation history.
 
+### Participant registrations
+
+1. Publish an event after allocating at least one compatible venue. Event-local participant rooms and exact-seat snapshots are created atomically.
+2. Sign in as a student, open `/events`, select an event and choose individual/team size, room and seats when required.
+3. A five-minute hold starts after a successful request. Team leaders enter the existing account email addresses for additional members and confirm before the hold expires. Invalid details can be corrected while the original hold remains active.
+4. Review or cancel registrations at `/my-registrations`. Schedule conflicts are shown as warnings and do not block registration.
+5. Organizers can review registration counts and confirmed teams in `/organizer`. A venue with an active hold or confirmed registration cannot be removed or incompatibly rescheduled. Event cancellation releases all participant allocations.
+
+Hold creation and confirmation require a database-backed `Idempotency-Key`; the frontend supplies keys automatically. Do not share a key between different request payloads.
+
 ## Tests and checks
 
 Use a separate PostgreSQL test database with `test` in its name and set `TEST_DATABASE_URL`; never point it at your development database. Apply test migrations and run integration tests with:
@@ -114,17 +126,17 @@ npm run db:validate
 npm run db:migrate:status
 ```
 
-The migration/test scripts refuse a database named differently from a dedicated test DB and check it against the configured development DB. Integration and concurrency suites use isolated fixtures. The concurrency suite launches 100 overlapping event reservations and verifies exactly one confirmed row remains.
+The migration/test scripts refuse a database named differently from a dedicated test DB and check it against the configured development DB. Integration and concurrency suites use isolated fixtures. Milestone 5 exercises 1,000 competing registration requests against capacity 100, 100 requests for one exact seat, idempotency replay and event/venue lifecycle races.
 
 ## Repository structure
 
-- `apps/web` — React/Vite landing page, authentication, profile, published event browsing, organizer proposal and admin review workflows
-- `apps/api` — Express routes, CSRF, authentication and authorization middleware, rate limits, and admin bootstrap CLI
+- `apps/web` — React/Vite landing page, authentication, event registration, My Registrations, organizer and admin workflows
+- `apps/api` — Express routes, CSRF, authentication/authorization, registration cleanup and admin bootstrap CLI
 - `apps/worker` — placeholder for a later milestone
 - `packages/database` — Prisma schema, migrations and PostgreSQL client
-- `packages/core` — shared auth, event and venue services
+- `packages/core` — shared auth, event, venue and participant registration services
 - `packages/shared` — environment validation and Zod schemas
 - `tests/unit`, `tests/integration`, `tests/concurrency`, `tests/load` — focused tests and later suite locations
 - `docs` — product, architecture, database, API, security, testing and roadmap references
 
-The API rate limiter currently uses process-local memory. Email ownership is not verified. JWT revocation, participant registrations, seat holds and waitlists remain outside Milestone 4.
+The API rate limiter currently uses process-local memory. Email ownership is not verified. Access and refresh JWTs are not individually revocable. Waitlist promotion, notifications, worker processing, SSE and Redis remain future milestones.

@@ -1,5 +1,6 @@
 import { eventSchemas, venueSchemas } from '@festos/shared';
 import { AuthError } from '../auth/errors.js';
+import { cancelEventRegistrations, ensureEventRoom, prepareEventInventory, retireEventRooms } from '../registrations/inventory.js';
 
 const fail = (status, code, message) => new AuthError(status, code, message);
 const txOptions = { maxWait: 5000, timeout: 12000 };
@@ -279,6 +280,10 @@ export function createVenueService({ db, clock = () => new Date() }) {
           if ((await findOverlapping(tx, venueIds, interval)).length) throw fail(409, 'VENUE_CONFLICT', 'One or more selected venues are unavailable for the approved event interval');
           await tx.venueReservation.createMany({ data: venueIds.map((venueId) => ({ eventId, venueId, ...interval, purpose: 'EVENT' })) });
           const allocations = await tx.venueReservation.findMany({ where: { eventId, purpose: 'EVENT', status: 'CONFIRMED' }, include: reservationInclude(), orderBy: { venueId: 'asc' } });
+          if (event.status === 'PUBLISHED') {
+            await prepareEventInventory(tx, eventId);
+            for (const allocation of allocations.filter((item) => venueIds.includes(item.venueId))) await ensureEventRoom(tx, eventId, allocation, config.bookingMode);
+          }
           return { eventId, activeProposalId: proposal.id, allocations };
         }, txOptions));
       } catch (error) { if (isVenueConflict(error)) throw fail(409, 'VENUE_CONFLICT', 'One or more selected venues conflict with another confirmed reservation'); throw error; }
@@ -292,6 +297,11 @@ export function createVenueService({ db, clock = () => new Date() }) {
         await lockVenue(tx, reservation.venueId);
         const event = await tx.event.findUnique({ where: { id: eventId } });
         if (reservation.status === 'CANCELLED') return reservation;
+        if (event.status === 'PUBLISHED') {
+          const active = await tx.registration.findMany({ where: { eventId, status: { in: ['HELD', 'CONFIRMED'] } }, select: { id: true } });
+          await prepareEventInventory(tx, eventId, { registrationIds: active.map((item) => item.id) });
+          await retireEventRooms(tx, eventId, [reservationId]);
+        }
         if (event.status === 'PUBLISHED' && await tx.venueReservation.count({ where: { eventId, purpose: 'EVENT', status: 'CONFIRMED' } }) <= 1) throw fail(409, 'PUBLISHED_EVENT_REQUIRES_VENUE', 'A published event must keep at least one confirmed venue');
         return tx.venueReservation.update({ where: { id: reservationId }, data: { status: 'CANCELLED' }, include: reservationInclude() });
       }, txOptions);
@@ -313,6 +323,18 @@ export function createVenueService({ db, clock = () => new Date() }) {
           const targetIds = data.venueIds ?? old.map((reservation) => reservation.venueId);
           if (current.status === 'PUBLISHED' && targetIds.length === 0) throw fail(409, 'PUBLISHED_EVENT_REQUIRES_VENUE', 'A published event must keep at least one confirmed venue');
           await lockVenueIds(tx, [...old.map((item) => item.venueId), ...targetIds]);
+          if (current.status === 'PUBLISHED') {
+            const active = await tx.registration.findMany({ where: { eventId, status: { in: ['HELD', 'CONFIRMED'] } }, select: { id: true, status: true } });
+            const prepared = await prepareEventInventory(tx, eventId, { registrationIds: active.map((item) => item.id) });
+            const hasActive = prepared.registrations.some((item) => ['HELD', 'CONFIRMED'].includes(item.status));
+            const oldConfiguration = current.activeApprovedProposal?.configuration;
+            const configChanged = oldConfiguration && ['startAt', 'endAt', 'bookingMode', 'registrationType', 'minTeamSize', 'maxTeamSize', 'eligibility'].some((key) => oldConfiguration[key] !== config[key]);
+            const requirementsChanged = oldConfiguration && JSON.stringify(oldConfiguration.venueRequirements) !== JSON.stringify(config.venueRequirements);
+            const oldVenueIds = new Set(old.map((item) => item.venueId));
+            const targetVenueIds = new Set(targetIds);
+            const venueSetChanged = oldVenueIds.size !== targetVenueIds.size || [...oldVenueIds].some((id) => !targetVenueIds.has(id));
+            if (hasActive && (configChanged || requirementsChanged || venueSetChanged)) throw fail(409, 'VENUE_HAS_ACTIVE_REGISTRATIONS', 'Occupied event registrations prevent venue or registration changes');
+          }
           current = await tx.event.findUnique({ where: { id: eventId }, include: { activeApprovedProposal: true } });
           proposal = await tx.eventProposal.findUnique({ where: { id: data.proposalId }, include: { venueRequirements: true } });
           if (current.activeApprovedProposal && proposal.version <= current.activeApprovedProposal.version) throw fail(409, 'STALE_APPROVED_PROPOSAL', 'A newer or equal revision is already active');
@@ -321,7 +343,9 @@ export function createVenueService({ db, clock = () => new Date() }) {
           const oldIds = old.map((reservation) => reservation.id);
           if ((await findOverlapping(tx, targetIds, interval, oldIds)).length) throw fail(409, 'VENUE_CONFLICT', 'The approved revision conflicts with another venue reservation');
           const targetSet = new Set(targetIds);
-          await tx.venueReservation.updateMany({ where: { id: { in: oldIds.filter((id) => !targetSet.has(old.find((item) => item.id === id).venueId)) } }, data: { status: 'CANCELLED' } });
+          const removedReservations = old.filter((item) => !targetSet.has(item.venueId));
+          await retireEventRooms(tx, eventId, removedReservations.map((item) => item.id));
+          await tx.venueReservation.updateMany({ where: { id: { in: removedReservations.map((item) => item.id) } }, data: { status: 'CANCELLED' } });
           const oldByVenue = new Map(old.map((item) => [item.venueId, item]));
           for (const venue of selected) {
             const existing = oldByVenue.get(venue.id);
@@ -329,6 +353,10 @@ export function createVenueService({ db, clock = () => new Date() }) {
             else await tx.venueReservation.create({ data: { eventId, venueId: venue.id, ...interval, purpose: 'EVENT' } });
           }
           await tx.event.update({ where: { id: eventId }, data: { activeApprovedProposalId: proposal.id, name: config.name, status: current.status === 'PUBLISHED' ? 'PUBLISHED' : 'APPROVED' } });
+          if (current.status === 'PUBLISHED') {
+            const activeReservations = await tx.venueReservation.findMany({ where: { eventId, purpose: 'EVENT', status: 'CONFIRMED' }, include: reservationInclude(), orderBy: { venueId: 'asc' } });
+            for (const allocation of activeReservations) await ensureEventRoom(tx, eventId, allocation, config.bookingMode);
+          }
           return tx.event.findUnique({ where: { id: eventId }, include: { activeApprovedProposal: true, venueReservations: { where: { purpose: 'EVENT', status: 'CONFIRMED' }, include: reservationInclude() } } });
         }, txOptions));
       } catch (error) { if (isVenueConflict(error)) throw fail(409, 'VENUE_CONFLICT', 'The approved revision conflicts with another venue reservation'); throw error; }
@@ -346,7 +374,10 @@ export function createVenueService({ db, clock = () => new Date() }) {
         const currentReservations = await tx.venueReservation.findMany({ where: { eventId, purpose: 'EVENT', status: 'CONFIRMED' }, include: reservationInclude() });
         await validatePublishedAllocation(tx, event, proposal, config, requirements, currentReservations);
         if (current.proposal.id !== proposal.id) throw fail(409, 'STALE_APPROVED_PROPOSAL', 'The active proposal changed during publication');
-        return tx.event.update({ where: { id: eventId }, data: { status: 'PUBLISHED' }, include: { activeApprovedProposal: true, venueReservations: { where: { purpose: 'EVENT', status: 'CONFIRMED' }, include: reservationInclude() } } });
+        const published = await tx.event.update({ where: { id: eventId }, data: { status: 'PUBLISHED' }, include: { activeApprovedProposal: true, venueReservations: { where: { purpose: 'EVENT', status: 'CONFIRMED' }, include: reservationInclude() } } });
+        await prepareEventInventory(tx, eventId);
+        for (const allocation of published.venueReservations) await ensureEventRoom(tx, eventId, allocation, config.bookingMode);
+        return published;
       }, txOptions);
     },
     async cancelEvent(eventId, userId) {
@@ -357,6 +388,7 @@ export function createVenueService({ db, clock = () => new Date() }) {
         if (event.status === 'CANCELLED') return event;
         const reservations = await tx.venueReservation.findMany({ where: { eventId, purpose: 'EVENT', status: 'CONFIRMED' }, select: { id: true, venueId: true } });
         await lockVenueIds(tx, reservations.map((item) => item.venueId));
+        await cancelEventRegistrations(tx, eventId);
         await tx.venueReservation.updateMany({ where: { id: { in: reservations.map((item) => item.id) } }, data: { status: 'CANCELLED' } });
         return tx.event.update({ where: { id: eventId }, data: { status: 'CANCELLED' }, include: { venueReservations: { orderBy: { createdAt: 'asc' } } } });
       }, txOptions);

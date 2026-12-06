@@ -10,6 +10,7 @@ const environmentSchema = z.object({
   JWT_ACCESS_TTL_SECONDS: z.coerce.number().int().min(60).max(86400).default(900),
   JWT_REFRESH_SECRET: z.preprocess((value) => value === '' ? undefined : value, z.string().min(32).optional()),
   JWT_REFRESH_TTL_SECONDS: z.coerce.number().int().min(300).max(2592000).default(604800),
+  REGISTRATION_CLEANUP_INTERVAL_MS: z.coerce.number().int().min(10000).max(120000).default(45000),
 });
 
 export function getEnvironment(source = process.env) {
@@ -53,4 +54,10 @@ export const venueSchemas = {
   applyRevision: z.object({ proposalId: z.string().uuid(), venueIds: z.array(z.string().uuid()).max(50).optional() }).strict().refine((v) => !v.venueIds || new Set(v.venueIds).size === v.venueIds.length, { path: ['venueIds'], message: 'Venue IDs cannot be duplicated' }),
   maintenance: z.object({ startAt: dateString, endAt: dateString, description: z.string().trim().max(500).optional().nullable() }).strict().refine((v) => new Date(v.startAt) < new Date(v.endAt), { path: ['endAt'], message: 'End time must follow start time' }),
   availability: z.object({ from: dateString.optional(), to: dateString.optional() }).strict().refine((v) => !v.from || !v.to || new Date(v.from) < new Date(v.to), { path: ['to'], message: 'End of range must follow its start' }),
+};
+
+export const registrationSchemas = {
+  hold: z.object({ roomId: uuidSchema, teamSize: z.number().int().min(1).max(5), seatIds: z.array(uuidSchema).max(5).optional() }).strict().refine((value) => !value.seatIds || new Set(value.seatIds).size === value.seatIds.length, { path: ['seatIds'], message: 'Seat IDs cannot be duplicated' }),
+  teamDetails: z.object({ teamName: z.string().trim().min(2).max(160).optional().nullable(), memberEmails: z.array(emailSchema).max(4).default([]) }).strict(),
+  idempotencyKey: z.string().trim().min(8).max(128).regex(/^[A-Za-z0-9._:-]+$/),
 };
